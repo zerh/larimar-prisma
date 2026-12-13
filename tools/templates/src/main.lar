@@ -1,6 +1,8 @@
 // The templates of Prisma: it turns templates written like Quarkus Qute into Larimar modules.
 //
-//   larimar run ../larimar-prisma/tools/templates -- templates src/templates
+//   larimar run ../larimar-prisma/tools/templates -- --install     (once: adds `larimar templates`)
+//   larimar templates                                              (templates -> src/templates)
+//   larimar templates <input> <output>
 //
 // Each templates/<path>.html becomes src/templates/<path>.lar (module templates.<path>), with
 //   render(prismaOut: StringBuilder, <params>)   writes it in a StringBuilder
@@ -10,6 +12,7 @@
 import std.io { IoError };
 import std.io.files as Files;
 import std.io.path as Path;
+import std.os as Os;
 
 /** A problem in a template: where, and what. */
 enum TemplateError { At(file: String, line: int32, why: String) }
@@ -645,7 +648,35 @@ function lastIndexOf(s: String, c: byte): int32 {
     return at;
 }
 
+/**
+ * Makes it a command of larimar (a plugin): copies this program to $LARIMAR_HOME/bin/prisma-templates and
+ * writes $LARIMAR_HOME/plugins/prisma.toml, so `larimar templates` runs it.
+ */
+function install(): int32 {
+    let home: String? = Os.env("LARIMAR_HOME");
+    if (home == null || home!.length == 0) {
+        println("templates: LARIMAR_HOME is not set (run it with larimar run)");
+        return 1;
+    }
+    let me: String = Os.programPath();
+    let windows: bool = me.endsWith(".exe");
+    let program: String = Path.join(Path.join(home!, "bin"), windows ? "prisma-templates.exe" : "prisma-templates");
+    let plugins: String = Path.join(home!, "plugins");
+    let toml: String = "[plugin]\nname = \"prisma\"\nprogram = \"prisma-templates\"\n\n[commands]\ntemplates = []\n";
+    try {
+        Files.copy(me, program);
+        Files.createDirectories(plugins);
+        Files.writeString(Path.join(plugins, "prisma.toml"), toml);
+    } catch (IoError e) {
+        println("templates: ${Files.message(e)}");
+        return 1;
+    }
+    println("templates: installed; now 'larimar templates' turns templates/ into src/templates/");
+    return 0;
+}
+
 function main(args: String[]): int32 {
+    if (args.length > 0 && args[0] == "--install") { return install(); }
     let input: String = args.length > 0 ? args[0] : "templates";
     let output: String = args.length > 1 ? args[1] : "src/templates";
     try {

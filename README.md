@@ -362,10 +362,18 @@ my-app/
         └── profile.lar
 ```
 
-Run it from your project, before `larimar build`, each time a template changes:
+Install it once, as a command of `larimar` (a plugin: it copies the program to `$LARIMAR_HOME/bin` and
+writes `$LARIMAR_HOME/plugins/prisma.toml`):
 
 ```sh
-larimar run ../larimar-prisma/tools/templates -- templates src/templates
+larimar run ../larimar-prisma/tools/templates -- --install
+```
+
+Then, in your project, before `larimar build`, each time a template changes:
+
+```sh
+larimar templates                       # templates/ -> src/templates/
+larimar templates views src/views       # other folders
 ```
 
 `templates/profile.html` becomes the module `templates.profile`:
