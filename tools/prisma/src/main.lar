@@ -1,0 +1,296 @@
+// The command `larimar prisma`: Prisma's templates, a new project, and a server that restarts by itself.
+//
+//   larimar run ../larimar-prisma/tools/prisma -- install     once: adds `larimar prisma` to larimar
+//   larimar prisma                     templates/ -> src/templates/
+//   larimar prisma templates <in> <out>
+//   larimar prisma new my-app          a project that uses Prisma, ready to run
+//   larimar prisma dev                 builds and runs the project, and again each time a file changes
+
+import std.io { IoError };
+import std.io.files as Files;
+import std.io.path as Path;
+import std.os as Os;
+import std.os.process { Process, ProcessError };
+import std.os.process as Processes;
+import std.time as Time;
+import templates { generate, TemplateError };
+
+/** How the command is used. */
+let USAGE: String = """
+    usage:
+      larimar prisma                        templates/ -> src/templates/
+      larimar prisma templates <in> <out>   other folders
+      larimar prisma new <name>             a new project that uses Prisma
+      larimar prisma dev                    builds and runs the project, and again when a file changes
+    """;
+
+/** templates/ -> src/templates/ (or the folders given); false if a template is wrong. */
+function templates(input: String, output: String, quiet: bool): bool {
+    try {
+        let n: int32 = generate(input, output);
+        if (!quiet) { println("prisma: ${n} templates from ${input} into ${output}"); }
+    } catch (TemplateError e) {
+        switch (e) {
+            case At { file, line, why } -> println("${file}:${line}: ${why}");
+        }
+        return false;
+    }
+    return true;
+}
+
+/** Where Prisma is when this program runs from its folder: <prisma>/tools/prisma/build/prisma. */
+function libraryOfThisProgram(): String {
+    return Path.parent(Path.parent(Path.parent(Path.parent(Os.programPath())))).replace("\\", "/");
+}
+
+/**
+ * Makes it a command of larimar (a plugin): copies this program to $LARIMAR_HOME/bin/prisma and writes
+ * $LARIMAR_HOME/plugins/prisma.toml, which also says where Prisma is (for `new`).
+ */
+function install(): int32 {
+    let home: String? = Os.env("LARIMAR_HOME");
+    if (home == null || home!.length == 0) {
+        println("prisma: LARIMAR_HOME is not set (run it with larimar run)");
+        return 1;
+    }
+    let me: String = Os.programPath();
+    let windows: bool = me.endsWith(".exe");
+    let bin: String = Path.join(home!, "bin");
+    let program: String = Path.join(bin, windows ? "prisma.exe" : "prisma");
+    let plugins: String = Path.join(home!, "plugins");
+    let library: String = libraryOfThisProgram();
+    let toml: String = "[plugin]\nname = \"prisma\"\nprogram = \"prisma\"\n\n[commands]\nprisma = [\"--library\", \"${library}\"]\n";
+    try {
+        Files.copy(me, program);
+        Files.createDirectories(plugins);
+        Files.writeString(Path.join(plugins, "prisma.toml"), toml);
+        let old: String = Path.join(bin, windows ? "prisma-templates.exe" : "prisma-templates");   // its first name
+        if (Files.exists(old)) { Files.delete(old); }
+    } catch (IoError e) {
+        println("prisma: ${Files.message(e)}");
+        return 1;
+    }
+    println("prisma: installed. Now: larimar prisma new my-app, larimar prisma dev, larimar prisma");
+    return 0;
+}
+
+/** A new project in the folder `name`, with Prisma as a dependency, a layout, a page and a route. */
+function newProject(name: String, library: String): int32 {
+    if (name.length == 0 || name.contains("/") || name.contains("\\") || name.startsWith(".")) {
+        println("prisma: give the name of the new folder: larimar prisma new my-app");
+        return 1;
+    }
+    if (Files.exists(name)) {
+        println("prisma: '${name}' already exists");
+        return 1;
+    }
+    let absolute: String = Path.absolute(name);
+    let toLibrary: String = Path.relative(absolute, library).replace("\\", "/");
+    let toml: String = "[project]\nname = \"${name}\"\nmain = \"src/main.lar\"\n\n[dependencies]\nprisma = \"${toLibrary}\"\n\n[c]\nflags = [\"-O2\"]\n";
+    let main: String = """
+        // ${name}: a web application with Prisma. In development: larimar prisma dev
+        import prisma;
+        import prisma { Router, Context };
+        import std.net { NetError };
+        import std.net as Net;
+        import templates.index as Index;
+
+        function main(): int32 {
+            try {
+                prisma.start({
+                    port: 8080,
+                    routes: (r: Router) -> {
+                        r.staticFiles("/assets", "public");
+                        r.get("/", (ctx: Context) -> { ctx.html(Index.page("${name}")); });
+                        r.get("/hello/:name", (ctx: Context) -> { ctx.text("Hola, \${ctx.param("name")}"); });
+                    }
+                });
+            } catch (NetError e) {
+                println("${name}: \${Net.message(e)}");
+                return 1;
+            }
+            return 0;
+        }
+        """;
+    let base: String = """
+        <!doctype html>
+        <html lang="es">
+        <head>
+          <meta charset="utf-8">
+          <title>{#insert title}${name}{/insert}</title>
+          <link rel="stylesheet" href="/assets/style.css">
+        </head>
+        <body>
+          {#insert /}
+        </body>
+        </html>
+        """;
+    let index: String = """
+        {@String app}
+        {#include base}
+          {#title}{app}{/title}
+          <h1>{app}</h1>
+          <p>Edit templates/index.html: the page changes when you save it.</p>
+        {/include}
+        """;
+    let css: String = "body { font-family: system-ui, sans-serif; margin: 3rem; }\n";
+    let ignore: String = "build/\nsrc/templates/\n";
+    try {
+        Files.createDirectories(Path.join(name, "src"));
+        Files.createDirectories(Path.join(name, "templates"));
+        Files.createDirectories(Path.join(name, "public"));
+        Files.writeString(Path.join(name, "larimar.toml"), toml);
+        Files.writeString(Path.join(name, ".gitignore"), ignore);
+        Files.writeString(Path.join(Path.join(name, "src"), "main.lar"), main);
+        Files.writeString(Path.join(Path.join(name, "templates"), "base.html"), base);
+        Files.writeString(Path.join(Path.join(name, "templates"), "index.html"), index);
+        Files.writeString(Path.join(Path.join(name, "public"), "style.css"), css);
+    } catch (IoError e) {
+        println("prisma: ${Files.message(e)}");
+        return 1;
+    }
+    println("prisma: created ${name}/. Now:\n  cd ${name}\n  larimar prisma dev");
+    return 0;
+}
+
+/** The name of the project in ./larimar.toml ([project] name = "..."), or "". */
+function projectName(): String {
+    let text: String = "";
+    try {
+        text = Files.readString("larimar.toml");
+    } catch (IoError e) {
+        return "";
+    }
+    for (line in text.lines()) {
+        let l: String = line.trim();
+        if (!l.startsWith("name")) { continue; }
+        let eq: int32? = l.indexOf("=");
+        if (eq == null || l.substring(0, eq!).trim() != "name") { continue; }
+        let v: String = l.substring(eq! + 1).trim();
+        if (v.length >= 2 && v[0] == '"') { return v.substring(1, v.length - 1).clone(); }
+    }
+    return "";
+}
+
+/** What the files of a folder are now (path, time, size of each one), but not those under `skip`. */
+function stamp(folder: String, skip: String, into: StringBuilder): void {
+    let names: String[*] = [];
+    try {
+        names = Files.list(folder);
+    } catch (IoError e) {
+        return;
+    }
+    names.sort();
+    for (name in names) {
+        if (name.startsWith(".")) { continue; }
+        let path: String = Path.join(folder, name);
+        if (path == skip) { continue; }
+        if (Files.isDirectory(path)) {
+            stamp(path, skip, into);
+        } else {
+            into.add("${path}:${Files.modifiedTime(path)}:${Files.size(path)};");
+        }
+    }
+}
+
+/** What the project's files are now: templates/, src/ (without src/templates/), public/ and larimar.toml. */
+function snapshot(): String {
+    let b: StringBuilder = {};
+    stamp("templates", "", b);
+    stamp("src", Path.join("src", "templates"), b);
+    b.add("larimar.toml:${Files.modifiedTime("larimar.toml")};");
+    return b.toString();
+}
+
+/** larimar build, on this console; true if it built. */
+function build(larimarc: String): bool {
+    let p: Process = { program: larimarc, args: ["build"], shareConsole: true };
+    try {
+        p.start();
+        return p.join() == 0;
+    } catch (ProcessError e) {
+        println("prisma: ${Processes.message(e)}");
+        return false;
+    }
+}
+
+/**
+ * Builds and runs the project, and again each time a file of templates/, src/ or public/ (or larimar.toml)
+ * changes: the server that runs stays until a new build works, so an error leaves it as it was.
+ */
+function dev(): int32 {
+    let name: String = projectName();
+    if (name.length == 0) {
+        println("prisma: no larimar.toml with [project] name here: run it in the folder of the project");
+        return 1;
+    }
+    let home: String = Os.env("LARIMAR_HOME") ?? "";
+    let windows: bool = Os.programPath().endsWith(".exe");
+    let larimarc: String = Path.join(Path.join(home, "bin"), windows ? "larimarc.exe" : "larimarc");
+    let program: String = Path.join("build", windows ? "${name}.exe" : name);
+    let server: Process? = null;
+    let running: bool = false;
+    let seen: String = "";
+    println("prisma: dev mode for ${name}; it rebuilds when a file changes (Ctrl+C to stop)");
+    while (true) {
+        let now: String = snapshot();
+        if (now != seen) {
+            seen = now.clone();
+            let ok: bool = !Files.isDirectory("templates") || templates("templates", Path.join("src", "templates"), true);
+            if (ok && build(larimarc)) {
+                if (server != null && running) {
+                    server!.kill();
+                    server!.wait(-1);
+                }
+                server = { program: program, shareConsole: true };
+                try {
+                    server!.start();
+                    running = true;
+                    println("prisma: ${name} is running");
+                } catch (ProcessError e) {
+                    running = false;
+                    println("prisma: ${Processes.message(e)}");
+                }
+            } else {
+                println(running ? "prisma: it did not build; the server keeps the version before" : "prisma: it did not build");
+            }
+            seen = snapshot();                           // what the build itself wrote does not count
+        }
+        if (server != null && running) {
+            let code: int32? = server!.wait(0);
+            if (code != null) {
+                running = false;
+                println("prisma: ${name} ended (code ${code!}); waiting for a change");
+            }
+        }
+        Time.sleep(400);
+    }
+    return 0;
+}
+
+function main(args: String[]): int32 {
+    let rest: String[*] = [];
+    let library: String = "";
+    let i: int32 = 0;
+    while (i < args.length) {
+        if (args[i] == "--library" && i + 1 < args.length) {
+            library = args[i + 1];
+            i += 2;
+            continue;
+        }
+        rest.push(args[i]);
+        i += 1;
+    }
+    if (library.length == 0) { library = libraryOfThisProgram(); }
+    let command: String = rest.length > 0 ? rest[0] : "templates";
+    if (command == "install" || command == "--install") { return install(); }
+    if (command == "dev") { return dev(); }
+    if (command == "new") { return newProject(rest.length > 1 ? rest[1] : "", library); }
+    if (command == "templates") {
+        let input: String = rest.length > 1 ? rest[1] : "templates";
+        let output: String = rest.length > 2 ? rest[2] : Path.join("src", "templates");
+        return templates(input, output, false) ? 0 : 1;
+    }
+    println(USAGE);
+    return command == "help" || command == "--help" ? 0 : 1;
+}

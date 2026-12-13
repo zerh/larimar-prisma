@@ -39,7 +39,31 @@ function main(): int32 {
 }
 ```
 
-In the program's `larimar.toml`:
+## Getting started
+
+The command `larimar prisma` comes in this repository (`tools/prisma`). Install it once, as a command of
+`larimar` (a plugin: it copies the program to `$LARIMAR_HOME/bin` and writes
+`$LARIMAR_HOME/plugins/prisma.toml`):
+
+```sh
+git clone https://github.com/zerh/larimar-prisma
+larimar run larimar-prisma/tools/prisma -- install
+```
+
+Then:
+
+```sh
+larimar prisma new my-app      # a project with Prisma, a layout, a page and a route
+cd my-app
+larimar prisma dev             # builds and runs it, and again each time you save a file
+```
+
+`larimar prisma dev` watches `templates/`, `src/`, `public/` and `larimar.toml`: when one changes it
+generates the templates, builds, and runs the new server in place of the old one. If the build fails, the
+error is shown and the server that was running stays. It restarts the program; it does not change it while
+it runs.
+
+To use Prisma in a project of your own, name it in its `larimar.toml`:
 
 ```toml
 [dependencies]
@@ -348,7 +372,7 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
 ## Templates
 
 Templates are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference) and turned into Larimar
-modules by a small program that comes in this repository (`tools/templates`). The compiler then checks
+modules by `larimar prisma` (see [Getting started](#getting-started)). The compiler then checks
 their expressions and types, and they run as plain code: no interpreter at run time.
 
 ```
@@ -362,18 +386,11 @@ my-app/
         └── profile.lar
 ```
 
-Install it once, as a command of `larimar` (a plugin: it copies the program to `$LARIMAR_HOME/bin` and
-writes `$LARIMAR_HOME/plugins/prisma.toml`):
+`larimar prisma dev` generates them by itself. Without it, before `larimar build`:
 
 ```sh
-larimar run ../larimar-prisma/tools/templates -- --install
-```
-
-Then, in your project, before `larimar build`, each time a template changes:
-
-```sh
-larimar templates                       # templates/ -> src/templates/
-larimar templates views src/views       # other folders
+larimar prisma                                # templates/ -> src/templates/
+larimar prisma templates views src/views      # other folders
 ```
 
 `templates/profile.html` becomes the module `templates.profile`:
