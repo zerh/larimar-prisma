@@ -35,7 +35,7 @@ public class Prisma {
     let threads: int32 = 16;
     /** The stack of each thread in bytes (64 KB, enough with TLS); 0 is the size of the system. */
     let stackSize: int64 = 64 * 1024;
-    /** With a certificate it is https: OpenSslProvider.load("fullchain.pem", "privkey.pem"). */
+    /** With a certificate it is https: an OpenSslProvider in the default memory, after open(certificate, key). */
     let tls: OpenSslProvider? = null;
     /** Stops the server (also Ctrl+C and SIGTERM, after os.catchTermination()). */
     let stop: StopSignal? = null;

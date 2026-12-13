@@ -46,7 +46,154 @@ In the program's `larimar.toml`:
 prisma = "../larimar-prisma"
 ```
 
-## How it works
+## Examples
+
+Each one goes inside `routes: (r: Router) -> { ... }`. They were compiled and run with Larimar 2.1.0.
+
+### Path and query parameters
+
+```actionscript
+// GET /hello/ana?times=3  ->  Hola, ana (3)
+r.get("/hello/:name", (ctx: Context) -> {
+    let times: String = ctx.query("times") ?? "1";
+    ctx.text("Hola, ${ctx.param("name")} (${times})");
+});
+```
+
+Both come decoded (`/hello/ana%20m` gives `"ana m"`). `param` gives `""` when the route has no such
+parameter; `query` gives `null` when the query has no such name.
+
+### JSON in and out
+
+```actionscript
+import std.encoding.json { JsonError };
+
+r.post("/echo", (ctx: Context) -> {
+    try {
+        let body: Table = ctx.bodyJson();
+        ctx.json({ received: body });
+    } catch (JsonError e) {
+        ctx.status(400);
+        ctx.json({ error: "not JSON" });
+    }
+});
+```
+
+### Returning a file
+
+```actionscript
+import std.io { IoError };
+import std.io.files as Files;
+
+r.get("/report", (ctx: Context) -> {
+    try {
+        ctx.bytes(Files.readBytes("files/report.pdf"), "application/pdf");
+        ctx.setHeader("Content-Disposition", "attachment; filename=\"report.pdf\"");
+    } catch (IoError e) {
+        ctx.status(404);
+        ctx.text("Not Found");
+    }
+});
+```
+
+`ctx.bytes` takes any bytes: a file, an image made in the program, a zip. The file is read whole, so this is
+for files of a reasonable size.
+
+### Static files
+
+```actionscript
+// /assets/app.css -> public/app.css, /assets/ -> public/index.html
+r.staticFiles("/assets", "public");
+```
+
+### Before and after
+
+```actionscript
+// Before: every path under /admin needs the token; halt() stops the route.
+r.before("/admin/*", (ctx: Context) -> {
+    if ((ctx.header("Authorization") ?? "") != "Bearer secret") {
+        ctx.status(401);
+        ctx.text("Unauthorized");
+        ctx.halt();
+    }
+});
+
+// After: on every answer, even a 404 or a halted one.
+r.after("*", (ctx: Context) -> {
+    ctx.setHeader("X-Content-Type-Options", "nosniff");
+    println("${ctx.method()} ${ctx.path()} ${ctx.code}");   // GET /admin/stats 401
+});
+
+r.get("/admin/stats", (ctx: Context) -> { ctx.json({ ok: true }); });
+```
+
+### Redirects and status codes
+
+```actionscript
+r.get("/old", (ctx: Context) -> { ctx.redirect("/hello/ana"); });        // 302
+
+r.post("/users", (ctx: Context) -> {
+    ctx.status(201);
+    ctx.text("created");
+});
+```
+
+### State shared by the threads
+
+Each thread has its own Router, so what every request must see goes in a `synchronized` object created in
+the default memory:
+
+```actionscript
+synchronized class Hits {
+    let n: int64 = 0;
+    function add(): int64 { self.n += 1; return self.n; }
+}
+
+function main(): int32 {
+    let hits: Hits in default = {};
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.get("/count", (ctx: Context) -> { ctx.text("visit ${hits.add()}"); });
+            }
+        });
+    } catch (NetError e) {
+        return 1;
+    }
+    return 0;
+}
+```
+
+### Stopping the server
+
+```actionscript
+import std.net { NetError, StopSignal };
+
+let quit: StopSignal in default = {};
+prisma.start({
+    port: 8080,
+    stop: quit,                    // start() returns after quit.stop()
+    routes: (r: Router) -> {
+        r.get("/stop", (ctx: Context) -> {
+            quit.stop();
+            ctx.text("bye");
+        });
+    }
+});
+```
+
+### HTTPS
+
+```actionscript
+import std.net { OpenSslProvider };
+
+let tls: OpenSslProvider in default = {};
+tls.open("fullchain.pem", "privkey.pem");          // inside the try of main: it throws NetError
+prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
+```
+
+## Reference
 
 - **`prisma.start({ ... })`** listens and serves until its `stop` (a `StopSignal`) says stop. Its fields:
   `host` (`"127.0.0.1"`), `port` (8080), `threads` (16), `stackSize` (64 KB per thread, enough with TLS),
