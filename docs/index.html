@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23b6bffc'/%3E%3Cstop offset='1' stop-color='%233fc9c4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='2' y='2' width='60' height='60' rx='14' fill='%23080b0f'/%3E%3Cpath d='M32 14 L50 48 H14 Z' fill='none' stroke='url(%23g)' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <title>Prisma: a small web framework for Larimar</title>
+  <meta name="description" content="Prisma is a small web framework for Larimar, in the style of Javalin: routes, controllers, typed templates, forms and sessions.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Larimar Prisma">
+  <meta property="og:title" content="Prisma: a small web framework for Larimar">
+  <meta property="og:description" content="Routes, controllers, typed templates, forms and sessions, compiled to native code.">
+  <meta property="og:url" content="https://zerh.github.io/larimar-prisma/">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+    :root {
+      --bg: #080b0f;
+      --line: #262c35;
+      --text: #ecedf1;
+      --muted: #828e9c;
+      --prism: #8b9cf7;
+      --prism-light: #b6bffc;
+      --larimar: #3fc9c4;
+      --code-bg: #0b0f14;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    body { background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; line-height: 1.6; }
+    a { color: inherit; }
+    a:focus-visible, button:focus-visible { outline: 2px solid var(--prism); outline-offset: 3px; border-radius: 4px; }
+    .wrap { max-width: 64rem; margin: 0 auto; padding: 0 1.5rem; }
+
+    header .wrap { display: flex; align-items: center; justify-content: space-between; height: 4.5rem; }
+    .brand { display: flex; align-items: center; gap: 0.6rem; font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: 1.1rem; text-decoration: none; }
+    nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.9rem; color: var(--muted); }
+    nav a { text-decoration: none; }
+    nav a:hover { color: var(--text); }
+    .lang { background: none; border: 1px solid var(--line); color: var(--muted); font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.55rem; border-radius: 6px; cursor: pointer; }
+    .lang:hover { color: var(--text); }
+
+    /* the one memorable thing: light entering a prism and leaving split, under the title */
+    .hero { padding-top: 5rem; padding-bottom: 3rem; }
+    .ray { display: block; width: 100%; max-width: 30rem; height: 2.5rem; margin-bottom: 2rem; }
+    h1 { font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.1; letter-spacing: -0.02em; max-width: 20ch; }
+    .lead { margin-top: 1.25rem; color: var(--muted); font-size: 1.125rem; max-width: 56ch; }
+    .actions { margin-top: 2rem; display: flex; gap: 1rem; flex-wrap: wrap; }
+    .btn { display: inline-block; padding: 0.7rem 1.2rem; border-radius: 8px; text-decoration: none; font-weight: 500; font-size: 0.95rem; }
+    .btn-main { background: var(--prism); color: #0b0d1a; }
+    .btn-main:hover { background: var(--prism-light); }
+    .btn-line { border: 1px solid var(--line); color: var(--text); }
+    .btn-line:hover { border-color: var(--muted); }
+
+    .example { display: grid; grid-template-columns: 1.6fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 1rem 0 5rem; }
+    .pane { background: var(--code-bg); padding: 1.25rem 1.4rem; overflow-x: auto; }
+    .pane-name { font: 500 0.75rem "JetBrains Mono", monospace; color: var(--muted); margin-bottom: 0.75rem; }
+    pre { font: 400 0.84rem/1.65 "JetBrains Mono", monospace; color: #c9cdd6; }
+    .k { color: var(--prism-light); }
+    .s { color: #9fe0c0; }
+    .c { color: #5f6b79; }
+    .t { color: #f0c987; }
+    @media (max-width: 760px) { .example { grid-template-columns: 1fr; } nav .hide-small { display: none; } }
+
+    section { padding: 3.5rem 0; border-top: 1px solid var(--line); }
+    h2 { font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: 1.6rem; letter-spacing: -0.01em; margin-bottom: 1.5rem; }
+    .steps { display: grid; gap: 0.75rem; max-width: 44rem; }
+    .step { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; }
+    .step code { font: 400 0.88rem "JetBrains Mono", monospace; color: var(--text); overflow-x: auto; white-space: nowrap; }
+    .step span { color: var(--muted); font-size: 0.85rem; text-align: right; }
+    .note { margin-top: 1.25rem; color: var(--muted); font-size: 0.95rem; max-width: 60ch; }
+    .note a { color: var(--prism-light); }
+
+    .has { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2rem 3rem; }
+    .has dt { font-weight: 600; margin-bottom: 0.3rem; }
+    .has dd { color: var(--muted); font-size: 0.95rem; }
+    .has code { font-family: "JetBrains Mono", monospace; font-size: 0.85em; color: var(--prism-light); }
+
+    footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.875rem; }
+    footer .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    footer a { text-decoration: none; }
+    footer a:hover { color: var(--text); }
+    footer nav { gap: 1.25rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="./">
+        <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="pg" x1="0" x2="1"><stop offset="0" stop-color="#b6bffc"/><stop offset="1" stop-color="#3fc9c4"/></linearGradient></defs><path d="M32 8 L58 54 H6 Z" fill="none" stroke="url(#pg)" stroke-width="5" stroke-linejoin="round"/></svg>
+        Prisma
+      </a>
+      <nav>
+        <a href="manual.html" data-t="manual">Manual</a>
+        <a class="hide-small" href="https://github.com/zerh/larimar-prisma">GitHub</a>
+        <a class="hide-small" href="https://zerh.github.io/larimar/">Larimar</a>
+        <button type="button" class="lang" aria-label="Español / English">ES</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <svg class="ray" viewBox="0 0 480 40" aria-hidden="true">
+        <line x1="0" y1="20" x2="200" y2="20" stroke="#ecedf1" stroke-width="1.5"/>
+        <path d="M210 4 L236 36 H184 Z" fill="none" stroke="#5a6472" stroke-width="1.5" stroke-linejoin="round"/>
+        <line x1="222" y1="20" x2="480" y2="6" stroke="#b6bffc" stroke-width="1.5"/>
+        <line x1="222" y1="20" x2="480" y2="16" stroke="#8b9cf7" stroke-width="1.5"/>
+        <line x1="222" y1="20" x2="480" y2="26" stroke="#3fc9c4" stroke-width="1.5"/>
+        <line x1="222" y1="20" x2="480" y2="36" stroke="#34d399" stroke-width="1.5"/>
+      </svg>
+      <h1 data-t="title">A small web framework for Larimar</h1>
+      <p class="lead" data-t="lead">Routes with lambdas or controllers, templates checked by the compiler, forms, sessions and static files. In the style of Javalin, compiled to native code.</p>
+      <div class="actions">
+        <a class="btn btn-main" href="#start" data-t="start">Get started</a>
+        <a class="btn btn-line" href="manual.html" data-t="read">Read the manual</a>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="example">
+        <div class="pane">
+          <p class="pane-name">src/main.lar</p>
+<pre><span class="k">class</span> <span class="t">Users</span> <span class="k">implements</span> <span class="t">Controller</span> {
+    <span class="k">override function</span> routes(r: <span class="t">Router</span> <span class="k">in self</span>): <span class="k">void</span> {
+        r.get(<span class="s">"/"</span>, <span class="k">self</span>::list);
+        r.get(<span class="s">"/:id"</span>, <span class="k">self</span>::show);
+    }
+    <span class="k">function</span> list(ctx: <span class="t">Context</span>): <span class="k">void</span> {
+        ctx.html(<span class="t">UserList</span>.page(users()));
+    }
+    <span class="k">function</span> show(ctx: <span class="t">Context</span>): <span class="k">void</span> {
+        ctx.json({ id: ctx.param(<span class="s">"id"</span>) });
+    }
+}
+
+prisma.start({
+    port: 8080,
+    routes: (r: <span class="t">Router</span>) -> {
+        r.staticFiles(<span class="s">"/assets"</span>, <span class="s">"public"</span>);
+        r.controller(<span class="s">"/users"</span>, <span class="t">Users</span> {});
+    }
+});</pre>
+        </div>
+        <div class="pane">
+          <p class="pane-name">templates/users.html</p>
+<pre><span class="t">{@models.User[] users}</span>
+<span class="t">{#include base}</span>
+  &lt;ul&gt;
+  <span class="t">{#for u in users}</span>
+    &lt;li&gt;<span class="k">{u.name}</span>&lt;/li&gt;
+  <span class="t">{/for}</span>
+  &lt;/ul&gt;
+<span class="t">{/include}</span></pre>
+        </div>
+      </div>
+    </div>
+
+    <section id="start">
+      <div class="wrap">
+        <h2 data-t="h-start">Get started</h2>
+        <div class="steps">
+          <div class="step"><code>git clone https://github.com/zerh/larimar-prisma</code><span data-t="s1">once</span></div>
+          <div class="step"><code>larimar run larimar-prisma/tools/prisma -- install</code><span data-t="s2">adds larimar prisma</span></div>
+          <div class="step"><code>larimar prisma new my-app</code><span data-t="s3">a project</span></div>
+          <div class="step"><code>cd my-app &amp;&amp; larimar prisma dev</code><span data-t="s4">runs, and again on save</span></div>
+        </div>
+        <p class="note" data-t-html="needs">Needs <a href="https://zerh.github.io/larimar/">Larimar</a> 2.1.0 or later.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2 data-t="h-has">What it has</h2>
+        <dl class="has">
+          <div><dt data-t="a1">Routes and controllers</dt><dd data-t-html="b1"><code>get</code>, <code>post</code>, path parameters, and classes whose methods are routes, under a prefix.</dd></div>
+          <div><dt data-t="a2">Typed templates</dt><dd data-t-html="b2">Written like Qute, turned into Larimar: the compiler checks them. Layouts and fragments for htmx.</dd></div>
+          <div><dt data-t="a3">Forms and sessions</dt><dd data-t-html="b3">Fields and uploads, cookies, sessions signed with HMAC, and <code>r.csrf()</code>.</dd></div>
+          <div><dt data-t="a4">Filters and error pages</dt><dd data-t-html="b4"><code>before</code> with <code>halt()</code>, <code>after</code>, and a page of its own for each status.</dd></div>
+          <div><dt data-t="a5">A strict HTTP/1.1 parser</dt><dd data-t="b5">It refuses what opens request smuggling instead of guessing. Keep-alive without holding a thread.</dd></div>
+          <div><dt data-t="a6">Development that restarts</dt><dd data-t-html="b6"><code>larimar prisma dev</code> builds and runs again when you save; a failed build keeps the server that runs.</dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span data-t="foot">Prisma, part of the Larimar family.</span>
+      <nav>
+        <a href="manual.html" data-t="manual">Manual</a>
+        <a href="https://github.com/zerh/larimar-prisma">GitHub</a>
+        <a href="https://zerh.github.io/larimar/">Larimar</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script>
+    // The language of the page: the one chosen on any page of the family (remembered in 'larimar-lang'),
+    // then the browser's, then English.
+    (function () {
+      var ES = {
+        manual: 'Manual', title: 'Un framework web pequeño para Larimar',
+        lead: 'Rutas con lambdas o controllers, plantillas revisadas por el compilador, formularios, sesiones y archivos estáticos. Al estilo de Javalin, compilado a código nativo.',
+        start: 'Empezar', read: 'Leer el manual', 'h-start': 'Empezar',
+        s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar',
+        needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.1.0 o posterior.',
+        'h-has': 'Qué trae',
+        a1: 'Rutas y controllers', b1: '<code>get</code>, <code>post</code>, parámetros en la ruta, y clases cuyos métodos son rutas, bajo un prefijo.',
+        a2: 'Plantillas tipadas', b2: 'Escritas como Qute y convertidas a Larimar: el compilador las revisa. Layouts y fragmentos para htmx.',
+        a3: 'Formularios y sesiones', b3: 'Campos y archivos subidos, cookies, sesiones firmadas con HMAC, y <code>r.csrf()</code>.',
+        a4: 'Filtros y páginas de error', b4: '<code>before</code> con <code>halt()</code>, <code>after</code>, y una página propia para cada código.',
+        a5: 'Un parser HTTP/1.1 estricto', b5: 'Rechaza lo que abre el request smuggling en vez de adivinar. Keep-alive sin ocupar un hilo.',
+        a6: 'Desarrollo que se reinicia', b6: '<code>larimar prisma dev</code> compila y vuelve a correr al guardar; si falla, sigue el servidor que corría.',
+        foot: 'Prisma, de la familia Larimar.'
+      };
+      var EN = {};
+      document.querySelectorAll('[data-t]').forEach(function (e) { EN[e.dataset.t] = e.textContent; });
+      document.querySelectorAll('[data-t-html]').forEach(function (e) { EN[e.dataset.tHtml] = e.innerHTML; });
+      var button = document.querySelector('.lang');
+      function show(lang) {
+        var words = lang === 'es' ? ES : EN;
+        document.documentElement.lang = lang;
+        document.querySelectorAll('[data-t]').forEach(function (e) { e.textContent = words[e.dataset.t]; });
+        document.querySelectorAll('[data-t-html]').forEach(function (e) { e.innerHTML = words[e.dataset.tHtml]; });
+        button.textContent = lang === 'es' ? 'EN' : 'ES';
+        try { localStorage.setItem('larimar-lang', lang); } catch (e) {}
+      }
+      var saved = null;
+      try { saved = localStorage.getItem('larimar-lang'); } catch (e) {}
+      var lang = saved || (/^es/i.test(navigator.language || '') ? 'es' : 'en');
+      if (lang === 'es') { show('es'); }
+      button.addEventListener('click', function () { show(document.documentElement.lang === 'es' ? 'en' : 'es'); });
+    })();
+  </script>
+</body>
+</html>

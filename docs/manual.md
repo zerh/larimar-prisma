@@ -1,0 +1,623 @@
+# Prisma Manual
+
+Prisma is a small web framework for [Larimar](https://zerh.github.io/larimar/), in the style of Javalin:
+routes with lambdas or with classes, templates that the compiler checks, forms, sessions and static files.
+It runs on `TcpServer` of `std.net`, with HTTP/1.1, keep-alive and optional TLS.
+
+This manual is also [in Spanish](manual.es.md).
+
+## 1. Getting started
+
+### What you need
+
+[Larimar](https://zerh.github.io/larimar/) 2.1.0 or later, and the repository of Prisma:
+
+```sh
+git clone https://github.com/zerh/larimar-prisma
+```
+
+### The command `larimar prisma`
+
+Prisma comes with a small program that adds the command `larimar prisma`. Install it once (it copies the
+program to `$LARIMAR_HOME/bin` and writes `$LARIMAR_HOME/plugins/prisma.toml`):
+
+```sh
+larimar run larimar-prisma/tools/prisma -- install
+```
+
+The `--` separates what is for `larimar run` from what is for the program.
+
+| Command | What it does |
+|---|---|
+| `larimar prisma new my-app` | a project that uses Prisma: a route, a layout, a page and a style sheet |
+| `larimar prisma dev` | builds and runs the project, and again each time a file changes |
+| `larimar prisma` | turns `templates/` into `src/templates/` |
+| `larimar prisma templates <in> <out>` | the same, with other folders |
+
+### A first application
+
+```sh
+larimar prisma new my-app
+cd my-app
+larimar prisma dev
+```
+
+Open `http://127.0.0.1:8080`. Change `templates/index.html` and reload the page: `dev` watches
+`templates/`, `src/`, `public/` and `larimar.toml`, and when one changes it generates the templates, builds,
+and runs the new server in place of the old one. If the build fails, the error is shown and the server that
+was running stays. It restarts the program; it does not change it while it runs.
+
+### Prisma in a project of your own
+
+Name it in the `[dependencies]` of its `larimar.toml`, with the folder of the repository:
+
+```toml
+[dependencies]
+prisma = "../larimar-prisma"
+```
+
+## 2. The server
+
+```larimar
+import prisma;
+import prisma { Router, Context };
+import std.net { NetError };
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.get("/", (ctx: Context) -> { ctx.text("Hola"); });
+            }
+        });
+    } catch (NetError e) {
+        return 1;
+    }
+    return 0;
+}
+```
+
+`prisma.start({ ... })` listens and serves until its `stop` says stop; it throws `NetError` when it cannot
+listen. Its fields:
+
+| Field | Default | What it is |
+|---|---|---|
+| `host` | `"127.0.0.1"` | where it listens; `"0.0.0.0"` for every interface |
+| `port` | `8080` | |
+| `threads` | `16` | requests served at the same time |
+| `stackSize` | 64 KB | the stack of each thread; 0 is the size of the system |
+| `tls` | `null` | an `OpenSslProvider`: then it is https |
+| `stop` | `null` | a `StopSignal`: `start` returns after its `stop()` |
+| `maxBody` | 1 MB | the largest body of a request; a bigger one is answered 413 |
+| `secret` | `""` | the key that signs the sessions (chapter 8) |
+| `sessionMaxAge` | 7 days | how long a session lasts, in seconds |
+| `routes` | | adds the routes |
+
+**Each thread builds its own `Router`:** `routes` is called once in each thread. So the handlers and the
+controllers of a thread are its own and need no lock. What every request must see goes in a
+`synchronized` object created in the default memory (chapter 10).
+
+**Each request has its own memory,** freed when its answer has been written: what a handler makes for one
+request costs nothing after it.
+
+## 3. Routes
+
+```larimar
+r.get("/", (ctx: Context) -> { ctx.text("home"); });
+r.post("/users", (ctx: Context) -> { ctx.status(201); });
+r.put("/users/:id", (ctx: Context) -> { ... });
+r.patch("/users/:id", (ctx: Context) -> { ... });
+r.delete("/users/:id", (ctx: Context) -> { ... });
+```
+
+- **`:name`** takes one segment of the path: `ctx.param("name")`, decoded (`/hello/ana%20m` gives
+  `"ana m"`). It gives `""` when the route has no such parameter.
+- **A last `*`** takes the rest: `/files/*`.
+- **No route:** 404. **The path with another method:** 405.
+- **`HEAD`** is answered by the `GET` route, without the body.
+- **A last `/`** of the request is ignored: `/users/` is `/users`.
+
+```larimar
+// GET /hello/ana?times=3  ->  Hola, ana (3)
+r.get("/hello/:name", (ctx: Context) -> {
+    let times: String = ctx.query("times") ?? "1";
+    ctx.text("Hola, ${ctx.param("name")} (${times})");
+});
+```
+
+## 4. Controllers and prefixes
+
+A class that implements `Controller` adds its routes in `routes`, as references to its methods:
+
+```larimar
+import prisma { Router, Context, Controller };
+
+class Users implements Controller {
+    override function routes(r: Router in self): void {
+        r.before("/*", self::audit);         // only the paths of this controller
+        r.get("/", self::list);              // GET /users
+        r.get("/:id", self::show);           // GET /users/7
+        r.post("/", self::create);           // POST /users
+    }
+
+    function audit(ctx: Context): void { ctx.setHeader("X-Controller", "users"); }
+    function list(ctx: Context): void { ctx.json({ count: 2 }); }
+    function show(ctx: Context): void { ctx.json({ id: ctx.param("id") }); }
+    function create(ctx: Context): void {
+        ctx.status(201);
+        ctx.text("created: ${ctx.bodyText()}");
+    }
+}
+
+r.controller("/users", Users {});
+```
+
+- **`r.controller(prefix, c)`** puts the routes, filters and static folders of `c` under the prefix: its
+  `"/"` is `/users`, its `"/:id"` is `/users/:id`. `""` adds no prefix.
+- **`Router in self`** in `routes` says that the router and the controller live in the same memory, so the
+  router can keep the references to the methods (`self::list`).
+- **The same controller** can be mounted twice: `r.controller("/api/v2/users", Users {})`.
+
+**`r.path`** groups routes under a prefix without a class. Prefixes nest:
+
+```larimar
+r.path("/api/v1", (r: Router) -> {
+    r.get("/ping", (ctx: Context) -> { ctx.text("pong"); });   // GET /api/v1/ping
+    r.controller("/people", Users {});                         // GET /api/v1/people/7
+});
+```
+
+## 5. The Context
+
+The handlers get a `Context`: the request and the answer. The answer is written when the handler and the
+afters return.
+
+### The request
+
+| Method | What it gives |
+|---|---|
+| `method()` | `"GET"`, `"POST"`... |
+| `path()` | the path without the query: `"/users/7"` |
+| `param(name)` | a parameter of the path, decoded |
+| `query(name)` | a parameter of the query, decoded, or `null` |
+| `header(name)` | a header (the name ignoring case), or `null` |
+| `bodyText()` | the body as text |
+| `bodyJson()` | the body parsed as JSON (a `Table`); throws `JsonError` |
+| `form(name)`, `file(name)` | a field, a file of a form (chapter 7) |
+| `cookie(name)` | a cookie, or `null` |
+| `session(name)` | a value of the session, or `null` |
+
+### The answer
+
+| Method | What it does |
+|---|---|
+| `status(code)` | the status (200 unless another is set) |
+| `text(s)`, `html(s)` | text, HTML |
+| `json(t)` | a `Table` as JSON |
+| `bytes(data, contentType)` | bytes: a file, an image, anything binary |
+| `redirect(url)` | 302 to `url` (or the 3xx set before) |
+| `setHeader(name, value)` | a header; a `\r` or `\n` in it is removed |
+| `setCookie({...})`, `removeCookie(name)` | cookies (chapter 7) |
+| `halt()` | in a `before`: the route does not run (chapter 6) |
+
+### JSON in and out
+
+```larimar
+import std.encoding.json { JsonError };
+
+r.post("/echo", (ctx: Context) -> {
+    try {
+        let body: Table = ctx.bodyJson();
+        ctx.json({ received: body });
+    } catch (JsonError e) {
+        ctx.status(400);
+        ctx.json({ error: "not JSON" });
+    }
+});
+```
+
+### Returning a file
+
+```larimar
+import std.io { IoError };
+import std.io.files as Files;
+
+r.get("/report", (ctx: Context) -> {
+    try {
+        ctx.bytes(Files.readBytes("files/report.pdf"), "application/pdf");
+        ctx.setHeader("Content-Disposition", "attachment; filename=\"report.pdf\"");
+    } catch (IoError e) {
+        ctx.status(404);
+        ctx.text("Not Found");
+    }
+});
+```
+
+The file is read whole: this is for files of a reasonable size.
+
+## 6. Filters and errors
+
+### Before and after
+
+```larimar
+// before: every path under /admin needs the token; halt() stops the route
+r.before("/admin/*", (ctx: Context) -> {
+    if ((ctx.header("Authorization") ?? "") != "Bearer secret") {
+        ctx.status(401);
+        ctx.text("Unauthorized");
+        ctx.halt();
+    }
+});
+
+// after: on every answer, even a 404 or a halted one
+r.after("*", (ctx: Context) -> {
+    ctx.setHeader("X-Content-Type-Options", "nosniff");
+    println("${ctx.method()} ${ctx.path()} ${ctx.code}");
+});
+```
+
+The order of a request: the befores that match its path, in the order they were added (one that calls
+`halt()` stops the ones after it and the route); the route; the page of its status, if there is one; the
+afters, always.
+
+### Error pages
+
+```larimar
+r.error(404, (ctx: Context) -> { ctx.html("<h1>Not here: ${ctx.path()}</h1>"); });
+r.error(500, (ctx: Context) -> { ctx.html("<h1>Something failed</h1>"); });
+```
+
+`r.error(code, h)` runs after the route when the answer has that status.
+
+### When something fails
+
+A handler cannot throw: in Larimar a lambda never does. So it catches what can fail and says the status,
+and the page of that status answers:
+
+```larimar
+r.get("/report", (ctx: Context) -> {
+    try {
+        ctx.bytes(Files.readBytes("files/report.pdf"), "application/pdf");
+    } catch (IoError e) {
+        println("report: ${Files.message(e)}");
+        ctx.status(500);
+    }
+});
+```
+
+A panic (an index out of range, `!` on null) ends the program, as in any Larimar program: run the server
+under something that starts it again (chapter 11).
+
+## 7. Forms, uploads and cookies
+
+### Forms
+
+`ctx.form(name)` reads `application/x-www-form-urlencoded` and `multipart/form-data` alike;
+`ctx.file(name)` gives a file of a multipart form, an `Upload`:
+
+```larimar
+import prisma.http { Upload };
+
+r.post("/photos", (ctx: Context) -> {
+    let title: String = ctx.form("title") ?? "";
+    let photo: Upload? = ctx.file("photo");
+    if (photo == null) {
+        ctx.status(400);
+        ctx.text("no photo");
+        return;
+    }
+    ctx.text("${title}: ${photo!.filename}, ${photo!.data.length} bytes");
+});
+```
+
+An `Upload` has `field`, `filename` (without folders: `../../x.pdf` gives `x.pdf`), `contentType` and
+`data` (the bytes). Never use the `filename` as a path as it is: choose the name of the file you save. A form
+has at most 1000 parts, and all of it fits in `maxBody`.
+
+### Cookies
+
+```larimar
+r.get("/dark", (ctx: Context) -> {
+    ctx.setCookie({ name: "theme", value: "dark", maxAge: 30 * 24 * 3600 });
+    ctx.text("theme: ${ctx.cookie("theme") ?? "light"}");
+});
+r.get("/light", (ctx: Context) -> { ctx.removeCookie("theme"); });
+```
+
+A `Cookie` has `name`, `value`, `maxAge` (seconds; -1 until the browser closes, 0 removes it), `path`
+(`"/"`), `domain`, `httpOnly` (`true`), `secure` (`false`) and `sameSite` (`"Lax"`). What a cookie cannot
+hold (spaces, `;`, `,`, `"`, `\`, control bytes) is removed.
+
+## 8. Sessions and CSRF
+
+### Sessions
+
+The session lives in a cookie (`prisma_session`) signed with HMAC-SHA256 and with a date when it ends: the
+browser can read it, but not change it. Keep it small (a cookie holds about 4 KB) and without secrets: an
+id, a name.
+
+```larimar
+import std.os as Os;
+
+prisma.start({
+    port: 8080,
+    secret: Os.env("PRISMA_SECRET") ?? "",
+    routes: (r: Router) -> {
+        r.post("/login", (ctx: Context) -> {
+            // check ctx.form("user") and ctx.form("password") against your users first
+            ctx.setSession("user", ctx.form("user") ?? "");
+            ctx.redirect("/me");
+        });
+        r.get("/me", (ctx: Context) -> { ctx.text("user: ${ctx.session("user") ?? "nobody"}"); });
+        r.post("/logout", (ctx: Context) -> {
+            ctx.clearSession();
+            ctx.redirect("/");
+        });
+    }
+});
+```
+
+| Method | What it does |
+|---|---|
+| `session(name)` | a value, or `null` |
+| `setSession(name, value)` | keeps a value |
+| `removeSession(name)` | removes one |
+| `clearSession()` | ends the session (its cookie is removed) |
+
+- **`secret`** is a long random text, from the environment or a file, never in the code. With `""` the
+  server makes one when it starts, and the sessions end when it restarts.
+- A cookie with a bad signature, or an old one, is no session.
+- The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when there is TLS.
+
+### CSRF
+
+`r.csrf()` checks every `POST`, `PUT`, `PATCH` and `DELETE`: the field `_csrf` of the form, or the header
+`X-CSRF-Token`, must be `ctx.csrfToken()` of the session; otherwise it answers 403. It covers every route,
+wherever it is called (inside `r.path` or a controller, only those under the prefix).
+
+```larimar
+r.csrf();
+r.get("/login", (ctx: Context) -> {
+    let token: String = ctx.csrfToken();
+    ctx.html("<form method=post action=/login><input type=hidden name=_csrf value=${token}><input name=user><button>Enter</button></form>");
+});
+```
+
+## 9. Templates
+
+Templates are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference), and `larimar prisma`
+turns them into Larimar modules. The compiler then checks their expressions and their types, and they run
+as plain code.
+
+### Where they go
+
+```
+my-app/
+├── templates/            the templates you write
+│   ├── base.html
+│   └── profile.html
+└── src/
+    └── templates/        what larimar prisma writes (do not edit it; it is in .gitignore)
+```
+
+`templates/users/list.html` becomes the module `templates.users.list`. `larimar prisma dev` generates them
+by itself; without it, run `larimar prisma` before `larimar build`.
+
+### A template
+
+```html
+{@models.User user}
+{@models.Post[] posts}
+{! a comment !}
+{#include base}
+  {#title}Profile of {user.name}{/title}
+  <h1>Hola, {user.name}</h1>
+  <p>{user.bio.raw}</p>
+  {#fragment id=postList}
+  <ul id="posts">
+    {#for p in posts}
+    <li>{p.title}{#if p.likes > 10} (popular){#else if p.likes == 0} (new){/if}</li>
+    {/for}
+  </ul>
+  {/fragment}
+{/include}
+```
+
+and its layout, `templates/base.html`:
+
+```html
+<!doctype html>
+<html>
+<head><title>{#insert title}Prisma{/insert}</title></head>
+<body>
+  {#insert /}
+</body>
+</html>
+```
+
+Each module has `page(params): String` and `render(out: StringBuilder, params)`, and the same pair for
+each fragment:
+
+```larimar
+import templates.profile as Profile;
+
+r.get("/profile", (ctx: Context) -> { ctx.html(Profile.page(user, posts)); });
+r.get("/profile/posts", (ctx: Context) -> { ctx.html(Profile.postListPage(posts)); });   // the fragment alone
+```
+
+### The tags
+
+| Tag | What it does |
+|---|---|
+| `{@models.User user}` | a parameter: `import models { User };` and `user: User` |
+| `{expr}` | the value of a Larimar expression, escaped for HTML (`&`, `<`, `>`, `"`, `'`) |
+| `{expr.raw}` | the value without escaping: only for HTML you trust |
+| `{#if c}`, `{#else if c}`, `{#else}`, `{/if}` | conditions |
+| `{#for p in posts}` ... `{/for}` | a loop (also `{#for i, p in posts}`) |
+| `{#include base}` ... `{/include}` | `base` as layout: `{#title}...{/title}` fills its `{#insert title}`, the rest its `{#insert /}` |
+| `{#insert name}default{/insert}` | in a layout: where a section goes, and what goes when none is given |
+| `{#fragment id=list}` ... `{/fragment}` | a part also rendered alone (`listPage`), with only the parameters it uses |
+| `{! comment !}` | nothing |
+| `{| text |}` | the text as it is, braces included |
+| `{/}` | closes the last block |
+
+- **Expressions are Larimar:** `{p.title ?? "untitled"}`, `{user.age + 1}`. An error in one is an error of
+  the compiler, in the generated `.lar`, which has `// templates/profile.html:7` above each expression.
+- **CSS and JavaScript need nothing special:** a `{` followed by a space, a line break, or `name:`
+  (`{a: 1}`) is text.
+- **A line with only a block tag or a comment** leaves no empty line.
+- **A layout** has only `{#insert}`s, no parameters.
+- **A fragment** cannot be inside a `{#for}`; with `rendered=false` it is not in the page, only alone.
+
+### Fragments and htmx
+
+A fragment is a part of a page that can be sent alone: what htmx needs to replace a part without loading
+the whole page.
+
+```html
+<button hx-post="/posts" hx-target="#posts" hx-swap="outerHTML">Add</button>
+```
+
+```larimar
+r.post("/posts", (ctx: Context) -> {
+    // add the post, then answer only the list
+    ctx.html(Profile.postListPage(posts));
+});
+```
+
+## 10. Static files and shared state
+
+### Static files
+
+```larimar
+r.staticFiles("/assets", "public");      // /assets/app.css -> public/app.css
+```
+
+- A folder answers with its `index.html`.
+- Only for `GET` and `HEAD`, and only when no route matches.
+- The Content-Type comes from the extension (`html`, `css`, `js`, `json`, `svg`, `png`, `jpg`, `webp`,
+  `woff2`, `pdf`, `wasm`...); any other is `application/octet-stream`.
+- A path with `..`, `.`, `\` or `:` (also written `%2e%2e`) is a 404: nothing outside the folder is sent.
+- The file is read whole; a file over `r.maxFile` (10 MB) is a 404.
+
+### State shared by the threads
+
+Each thread has its own Router, so what every request must see goes in a `synchronized` object created in
+the default memory:
+
+```larimar
+synchronized class Hits {
+    let n: int64 = 0;
+    function add(): int64 { self.n += 1; return self.n; }
+}
+
+function main(): int32 {
+    let hits: Hits in default = {};
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.get("/count", (ctx: Context) -> { ctx.text("visit ${hits.add()}"); });
+            }
+        });
+    } catch (NetError e) {
+        return 1;
+    }
+    return 0;
+}
+```
+
+## 11. Production
+
+### Stopping the server
+
+```larimar
+import std.net { NetError, StopSignal };
+
+let quit: StopSignal in default = {};
+prisma.start({ port: 8080, stop: quit, routes: (r: Router) -> { ... } });   // returns after quit.stop()
+```
+
+### HTTPS
+
+```larimar
+import std.net { OpenSslProvider };
+
+let tls: OpenSslProvider in default = {};
+tls.open("fullchain.pem", "privkey.pem");          // inside the try of main: it throws NetError
+prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
+```
+
+Certificates of Let's Encrypt (Certbot) work as they are. A proxy in front (Caddy, nginx) is also a good
+way: it does TLS, and Prisma gets plain HTTP, whose idle connections wait without holding a thread.
+
+### Running it as a service
+
+A panic ends the program, so run it under something that starts it again. With systemd:
+
+```ini
+[Service]
+ExecStart=/srv/my-app/build/my-app
+WorkingDirectory=/srv/my-app
+Environment=PRISMA_SECRET=a-long-random-text
+Restart=always
+```
+
+### Threads and memory
+
+`threads` requests are served at the same time; the connections that wait between requests (keep-alive)
+wait without a thread. Each thread has a stack of `stackSize` (64 KB): 1000 threads reserve about 64 MB. A
+deep recursion, or big fixed arrays in local variables, need more.
+
+## 12. Security
+
+What Prisma does:
+
+- **The parser refuses what opens request smuggling** instead of guessing: a request with both
+  `Content-Length` and `Transfer-Encoding` (400), two `Content-Length` (400), a folded header (400), a bare
+  CR or LF (400), a space before `:` (400), no `Host` in HTTP/1.1 (400), a coding other than `chunked`
+  (501), another version (505), a head over 16 KB (431), a body over `maxBody` (413).
+- **Templates escape every `{expression}`** for HTML; `.raw` is the only way out.
+- **Headers and cookies** lose the bytes that could add headers (`\r`, `\n`).
+- **Sessions are signed** and checked in constant time; **CSRF** with `r.csrf()`.
+- **Static files** never leave their folder.
+- **The timeouts of `TcpServer`** close the clients that are too slow.
+
+What is the application's:
+
+- Checking passwords (store them hashed with a slow function), and who may do what.
+- Validating what comes in forms and JSON.
+- Never using a `filename` of an upload as a path.
+- Keeping `secret` out of the code.
+
+## 13. Reference
+
+### `prisma`
+
+| | |
+|---|---|
+| `start(app: Prisma in default)` | listens and serves (chapter 2) |
+| `Prisma` | the fields of the server |
+| `Router` | `get`, `post`, `put`, `patch`, `delete`, `before`, `after`, `error`, `controller`, `path`, `staticFiles`, `csrf`, `maxFile` |
+| `Controller` | `routes(r: Router in self)` |
+| `Context` | chapter 5 |
+| `Cookie` | chapter 7 |
+| `escapeHtml(s)` | `&`, `<`, `>`, `"` and `'` as entities |
+| `contentTypeOf(path)` | the Content-Type of a file by its extension |
+| `joinPath(prefix, path)` | a path under a prefix |
+
+### `prisma.http`
+
+| | |
+|---|---|
+| `Upload` | a file of a form: `field`, `filename`, `contentType`, `data` |
+| `Head`, `Header`, `HttpProblem` | the request line and headers, and why a request was refused |
+| `Form` | the fields and files of a form |
+| `reason(status)` | `"OK"`, `"Not Found"`... |
+
+### Not yet
+
+A database (separate libraries: `larimar-sqlite`, `larimar-postgres`...), `Last-Modified`/`ETag` and 304
+for static files, the `Date` header, an access log, CORS, sending big files by parts, WebSockets and SSE,
+HTTP/2.
