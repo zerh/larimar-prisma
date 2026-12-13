@@ -4,7 +4,7 @@ A small web framework for [Larimar](https://github.com/zerh/larimar), in the sty
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,
 keep-alive and optional TLS.
 
-```larimar
+```actionscript
 import prisma;
 import prisma { Router, Context, Controller };
 import std.net { NetError };
