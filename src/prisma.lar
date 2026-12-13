@@ -196,7 +196,7 @@ public class Router {
             if (!Files.isFile(file)) { continue; }
             if (Files.size(file) > self.maxFile) { return false; }
             try {
-                let data: byte[*] = readBytes(file);
+                let data: byte[*] = Files.readBytes(file);
                 ctx.bytes(data, contentTypeOf(file));
             } catch (IoError e) {
                 return false;
@@ -250,19 +250,6 @@ public function contentTypeOf(path: String): String {
     };
 }
 
-/** The whole file as bytes. */
-public function readBytes(path: String): byte[*] throws IoError {
-    let f: Files.File = Files.open(path);
-    let all: byte[*] = [];
-    let chunk: byte[*] = buffer(65536);
-    while (true) {
-        let n: int32 = f.read(chunk);
-        if (n == 0) { break; }
-        for (i in 0..n) { all.push(chunk[i]); }
-    }
-    f.close();
-    return all;
-}
 
 /** Whether a route's parts match the segments of a path: ":name" takes one, a last "*" takes the rest. */
 function matches(parts: String[], segments: String[]): bool {
@@ -335,7 +322,7 @@ public class Context {
     /** Stops the befores after this one and the route (the afters still run). */
     function halt(): void { self.halted = true; }
 
-    /** Answers with bytes: an image, a file (prisma.readBytes), anything binary. */
+    /** Answers with bytes: an image, a file (Files.readBytes), anything binary. */
     function bytes(data: byte[], contentType: String): void {
         self.contentType = contentType.clone();
         self.isBinary = true;

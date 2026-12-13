@@ -1,6 +1,6 @@
 # Larimar Prisma
 
-A small web framework for [Larimar](https://github.com/zerh/larimar), in the style of Javalin: routes with
+A small web framework for [Larimar](https://github.com/zerh/larimar) (2.1.0 or later), in the style of Javalin: routes with
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,
 keep-alive and optional TLS.
 
@@ -66,7 +66,8 @@ prisma = "../larimar-prisma"
 - **`Context`:** `method()`, `path()`, `param(name)`, `query(name)`, `header(name)`, `bodyText()`,
   `bodyJson()`; the answer with `status(code)`, `setHeader(name, value)`, `text`, `html`, `json`,
   `bytes(data, contentType)`, `redirect(url)`, and `halt()`. The answer is written when the handler and the
-  afters return. `prisma.readBytes(path)` gives a whole file as bytes, for `ctx.bytes`.
+  afters return. `Files.readBytes(path)` (`std.io.files`) gives a whole file as bytes, for
+  `ctx.bytes`.
 - **Each request has its own memory**, freed when its answer has been written.
 
 ## The parser
