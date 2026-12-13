@@ -7,10 +7,13 @@ import std.net as Net;
 /** The routes of /users: each one is a method of the class. */
 class Users implements Controller {
     override function routes(r: Router in self): void {
-        r.get("/users", self::list);
-        r.get("/users/:id", self::show);
-        r.post("/users", self::create);
+        r.before("/*", self::count);           // only the paths of this controller
+        r.get("/", self::list);
+        r.get("/:id", self::show);
+        r.post("/", self::create);
     }
+
+    function count(ctx: Context): void { ctx.setHeader("X-Controller", "users"); }
 
     function list(ctx: Context): void { ctx.json({ count: 2, first: "ana" }); }
 
@@ -39,7 +42,11 @@ function main(): int32 {
                 r.get("/", (ctx: Context) -> { ctx.html("<h1>Hola desde Prisma</h1>"); });
                 r.get("/api/secret", (ctx: Context) -> { ctx.text("secret"); });
                 r.get("/old", (ctx: Context) -> { ctx.redirect("/"); });
-                r.controller(Users {});
+                r.controller("/users", Users {});
+                r.path("/api/v1", (r: Router) -> {
+                    r.get("/ping", (ctx: Context) -> { ctx.text("pong"); });
+                    r.controller("/people", Users {});
+                });
             }
         });
     } catch (NetError e) {

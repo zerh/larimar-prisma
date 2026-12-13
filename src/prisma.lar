@@ -99,6 +99,8 @@ public class Router {
     let statics: Static[*] = [];
     /** The largest file staticFiles sends, in bytes (10 MB); a bigger one is a 404. */
     let maxFile: int64 = 10 * 1024 * 1024;
+    /** What goes before the paths added now (inside controller() and path()). */
+    let prefix: String = "";
 
     function get(path: String, handler: (Context) -> void in self): void { self.add("GET", path, handler); }
     function post(path: String, handler: (Context) -> void in self): void { self.add("POST", path, handler); }
@@ -106,12 +108,28 @@ public class Router {
     function patch(path: String, handler: (Context) -> void in self): void { self.add("PATCH", path, handler); }
     function delete(path: String, handler: (Context) -> void in self): void { self.add("DELETE", path, handler); }
 
-    /** The routes of a Controller. */
-    function controller(c: Controller in self): void { c.routes(self); }
+    /**
+     * The routes of a Controller under a prefix: with r.controller("/users", Users {}), its "/" is /users
+     * and its "/:id" is /users/:id; its before("/*", ...) only sees its own paths. "" mounts it as it is.
+     */
+    function controller(prefix: String, c: Controller in self): void {
+        let outer: String = self.prefix.clone();
+        self.prefix = joinPath(outer, prefix).clone();
+        c.routes(self);
+        self.prefix = outer.clone();
+    }
+
+    /** Routes under a prefix, without a class: r.path("/api", (r: Router) -> { r.get("/users", ...); }). */
+    function path(prefix: String, group: (Router) -> void): void {
+        let outer: String = self.prefix.clone();
+        self.prefix = joinPath(outer, prefix).clone();
+        group(self);
+        self.prefix = outer.clone();
+    }
 
     /** A route for any method. */
     function add(method: String, path: String, handler: (Context) -> void in self): void {
-        self.routes.push(Route { method: method.clone(), path: path.clone(), handler: handler });
+        self.routes.push(Route { method: method.clone(), path: joinPath(self.prefix, path).clone(), handler: handler });
         self.routes[self.routes.length - 1].split();
     }
 
@@ -120,13 +138,13 @@ public class Router {
      * One that calls ctx.halt() stops the ones after it and the route.
      */
     function before(path: String, handler: (Context) -> void in self): void {
-        self.befores.push(Route { method: "", path: path.clone(), handler: handler });
+        self.befores.push(Route { method: "", path: joinPath(self.prefix, path).clone(), handler: handler });
         self.befores[self.befores.length - 1].split();
     }
 
     /** Runs after the route of the paths it matches, always (after a 404 or a halt() too). */
     function after(path: String, handler: (Context) -> void in self): void {
-        self.afters.push(Route { method: "", path: path.clone(), handler: handler });
+        self.afters.push(Route { method: "", path: joinPath(self.prefix, path).clone(), handler: handler });
         self.afters[self.afters.length - 1].split();
     }
 
@@ -138,12 +156,15 @@ public class Router {
     function staticFiles(prefix: String, folder: String): void {
         let p: String = prefix.endsWith("/") ? prefix.substring(0, prefix.length - 1) : prefix;
         let f: String = folder.endsWith("/") ? folder.substring(0, folder.length - 1) : folder;
-        self.statics.push(Static { prefix: p.clone(), folder: f.clone() });
+        self.statics.push(Static { prefix: joinPath(self.prefix, p).clone(), folder: f.clone() });
     }
 
     /** Answers ctx: its befores, its route (or a file, or 404/405), its afters. */
     function handle(ctx: Context): void {
         let segments: String[*] = ctx.head.path.split("/");
+        if (segments.length > 2 && segments[segments.length - 1].length == 0) {   // "/users/" is "/users"
+            segments.pop();
+        }
         for (f in self.befores) {
             if (ctx.halted) { break; }
             if (matches(f.parts, segments)) { f.handler(ctx); }
@@ -205,6 +226,19 @@ public class Router {
         }
         return false;
     }
+}
+
+/**
+ * A path under a prefix: ("/users", "/") is "/users", ("/users", "/:id") is "/users/:id", ("/users", "*")
+ * is "/users/*", ("", p) is p. A prefix without its first '/' gets it, and loses a last '/'.
+ */
+public function joinPath(prefix: String, path: String): String {
+    let p: String = prefix.endsWith("/") ? prefix.substring(0, prefix.length - 1) : prefix;
+    if (p.length > 0 && p[0] != '/') { p = "/${p}"; }
+    if (p.length == 0) { return path.clone(); }
+    if (path == "*") { return "${p}/*"; }
+    if (path.length == 0 || path == "/") { return p.clone(); }
+    return path[0] == '/' ? "${p}${path}" : "${p}/${path}";
 }
 
 /** A path inside a folder: no "..", ".", "\\", ':' or byte 0 in it. */

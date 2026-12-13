@@ -11,8 +11,8 @@ import std.net { NetError };
 
 class Users implements Controller {
     override function routes(r: Router in self): void {
-        r.get("/users/:id", self::show);
-        r.post("/users", self::create);
+        r.get("/:id", self::show);           // GET  /users/:id
+        r.post("/", self::create);           // POST /users
     }
 
     function show(ctx: Context): void { ctx.json({ id: ctx.param("id") }); }
@@ -29,7 +29,7 @@ function main(): int32 {
             port: 8080,
             routes: (r: Router) -> {
                 r.get("/", (ctx: Context) -> { ctx.html("<h1>Hola</h1>"); });
-                r.controller(Users {});
+                r.controller("/users", Users {});
             }
         });
     } catch (NetError e) {
@@ -127,6 +127,27 @@ r.after("*", (ctx: Context) -> {
 r.get("/admin/stats", (ctx: Context) -> { ctx.json({ ok: true }); });
 ```
 
+### Controllers and groups under a prefix
+
+```actionscript
+class Users implements Controller {
+    override function routes(r: Router in self): void {
+        r.before("/*", self::audit);         // only the paths of this controller
+        r.get("/", self::list);              // GET /users
+        r.get("/:id", self::show);           // GET /users/7
+    }
+    function audit(ctx: Context): void { ctx.setHeader("X-Controller", "users"); }
+    function list(ctx: Context): void { ctx.json({ count: 2 }); }
+    function show(ctx: Context): void { ctx.json({ id: ctx.param("id") }); }
+}
+
+r.controller("/users", Users {});
+r.path("/api/v1", (r: Router) -> {           // routes under a prefix, without a class
+    r.get("/ping", (ctx: Context) -> { ctx.text("pong"); });           // GET /api/v1/ping
+    r.controller("/people", Users {});                                 // GET /api/v1/people/7
+});
+```
+
 ### Redirects and status codes
 
 ```actionscript
@@ -203,6 +224,10 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
   objects created in the default memory.
 - **Routes:** `get`, `post`, `put`, `patch`, `delete`; `/users/:id` takes a parameter (`ctx.param("id")`),
   a last `*` takes the rest. No route: 404; the path with another method: 405. `HEAD` uses the `GET` route.
+  A last `/` in the request is ignored (`/users/` is `/users`).
+- **Prefixes:** `r.controller("/users", c)` puts the routes, filters and static folders of a `Controller`
+  under `/users` (its `"/"` is `/users`); `r.path("/api", (r: Router) -> { ... })` does it without a class.
+  They nest; `""` adds no prefix.
 - **Filters:** `r.before("/api/*", h)` runs before the route of the paths it matches (`"*"` for all), in
   the order they were added; one that calls `ctx.halt()` stops the ones after it and the route.
   `r.after("*", h)` runs after the route, always (after a 404 or a `halt()` too).

@@ -49,3 +49,10 @@ test function knowsContentTypes(): void {
     checkText("image/png", prisma.contentTypeOf("a.b/logo.png"));
     checkText("application/octet-stream", prisma.contentTypeOf("v1.2/README"));
 }
+
+test function joinsPaths(): void {
+    checkText("/users", prisma.joinPath("/users", "/"));
+    checkText("/users/:id", prisma.joinPath("/users/", "/:id"));
+    checkText("/api/users/*", prisma.joinPath("api/users", "*"));
+    checkText("/x", prisma.joinPath("", "/x"));
+}
