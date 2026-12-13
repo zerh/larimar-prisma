@@ -43,44 +43,51 @@ public class Head {
         return null;
     }
 
-    /** Reads the request line and the headers of text. */
+    /**
+     * Reads the request line and the headers of text, in one pass: the method, the target and the headers
+     * are views of text, not copies.
+     */
     function parse(): void throws HttpProblem {
-        for (c in self.text) {
-            if (c == 0) { throw HttpProblem.Refused(400, "a byte 0 in the head"); }
-        }
-        let lines: String[*] = self.text.split("\r\n");
-        for (line in lines) {
-            if (line.contains("\r") || line.contains("\n")) { throw HttpProblem.Refused(400, "a bare CR or LF"); }
-        }
-        self.requestLine(lines[0]);
+        let n: int32 = self.text.length;
+        let eol: int32 = self.endOfLine(0);
+        self.requestLine(eol);
         let host: bool = false;
-        for (i in 1..lines.length) {
-            let line: String = lines[i];
-            if (line.length == 0) { continue; }
-            if (line[0] == ' ' || line[0] == '\t') { throw HttpProblem.Refused(400, "a folded header"); }
-            let colon: int32? = line.indexOf(":");
-            if (colon == null) { throw HttpProblem.Refused(400, "a header without ':'"); }
-            let name: String = line.substring(0, colon!);
-            if (!isToken(name)) { throw HttpProblem.Refused(400, "a bad header name"); }
-            let value: String = line.substring(colon! + 1).trim();
+        let start: int32 = eol + 2;
+        while (start < n) {
+            let end: int32 = self.endOfLine(start);
+            if (end == start) {
+                start += 2;
+                continue;
+            }
+            let first: byte = self.text[start];
+            if (first == ' ' || first == '\t') { throw HttpProblem.Refused(400, "a folded header"); }
+            let colon: int32 = start;
+            while (colon < end && self.text[colon] != ':') { colon += 1; }
+            if (colon == end) { throw HttpProblem.Refused(400, "a header without ':'"); }
+            if (!isToken(self.text, start, colon)) { throw HttpProblem.Refused(400, "a bad header name"); }
+            let from: int32 = colon + 1;
+            while (from < end && (self.text[from] == ' ' || self.text[from] == '\t')) { from += 1; }
+            let to: int32 = end;
+            while (to > from && (self.text[to - 1] == ' ' || self.text[to - 1] == '\t')) { to -= 1; }
             if (self.headers.length == MAX_HEADERS) { throw HttpProblem.Refused(431, "too many headers"); }
-            self.headers.push(Header { name: name.clone(), value: value.clone() });
-            if (name.equalsIgnoreCase("content-length")) {
+            self.headers.push(Header { name: self.text.substring(start, colon), value: self.text.substring(from, to) });
+            let h: Header = self.headers[self.headers.length - 1];
+            if (h.name.equalsIgnoreCase("content-length")) {
                 if (self.contentLength != -1) { throw HttpProblem.Refused(400, "two Content-Length"); }
-                self.contentLength = digits(value);
+                self.contentLength = digits(h.value);
                 if (self.contentLength < 0) { throw HttpProblem.Refused(400, "a bad Content-Length"); }
-            } else if (name.equalsIgnoreCase("transfer-encoding")) {
+            } else if (h.name.equalsIgnoreCase("transfer-encoding")) {
                 if (self.chunked) { throw HttpProblem.Refused(400, "two Transfer-Encoding"); }
-                if (!value.equalsIgnoreCase("chunked")) { throw HttpProblem.Refused(501, "a Transfer-Encoding other than chunked"); }
+                if (!h.value.equalsIgnoreCase("chunked")) { throw HttpProblem.Refused(501, "a Transfer-Encoding other than chunked"); }
                 self.chunked = true;
-            } else if (name.equalsIgnoreCase("connection")) {
-                let v: String = value.toLowerCase();
-                if (v.contains("close")) { self.keepAlive = false; }
-                else if (v.contains("keep-alive")) { self.keepAlive = true; }
-            } else if (name.equalsIgnoreCase("host")) {
+            } else if (h.name.equalsIgnoreCase("connection")) {
+                if (hasWord(h.value, "close")) { self.keepAlive = false; }
+                else if (hasWord(h.value, "keep-alive")) { self.keepAlive = true; }
+            } else if (h.name.equalsIgnoreCase("host")) {
                 if (host) { throw HttpProblem.Refused(400, "two Host"); }
                 host = true;
             }
+            start = end + 2;
         }
         if (self.chunked && self.contentLength != -1) {
             throw HttpProblem.Refused(400, "both Content-Length and Transfer-Encoding");
@@ -88,15 +95,33 @@ public class Head {
         if (self.version == "HTTP/1.1" && !host) { throw HttpProblem.Refused(400, "no Host"); }
     }
 
-    /** "GET /path?query HTTP/1.1": one space between the three parts. */
-    function requestLine(line: String): void throws HttpProblem {
-        let a: int32? = line.indexOf(" ");
-        if (a == null) { throw HttpProblem.Refused(400, "a bad request line"); }
-        let b: int32? = line.indexOf(" ", a! + 1);
-        if (b == null) { throw HttpProblem.Refused(400, "a bad request line"); }
-        self.method = line.substring(0, a!).clone();
-        self.target = line.substring(a! + 1, b!).clone();
-        self.version = line.substring(b! + 1).clone();
+    /** Where the line that starts at `from` ends (its \r\n, or the end); a bare \r or \n, or a byte 0, is refused. */
+    function endOfLine(from: int32): int32 throws HttpProblem {
+        let i: int32 = from;
+        let n: int32 = self.text.length;
+        while (i < n) {
+            let c: byte = self.text[i];
+            if (c == '\r') {
+                if (i + 1 < n && self.text[i + 1] == '\n') { return i; }
+                throw HttpProblem.Refused(400, "a bare CR or LF");
+            }
+            if (c == '\n') { throw HttpProblem.Refused(400, "a bare CR or LF"); }
+            if (c == 0) { throw HttpProblem.Refused(400, "a byte 0 in the head"); }
+            i += 1;
+        }
+        return n;
+    }
+
+    /** "GET /path?query HTTP/1.1" (text up to `end`): one space between the three parts. */
+    function requestLine(end: int32): void throws HttpProblem {
+        let a: int32 = 0;
+        while (a < end && self.text[a] != ' ') { a += 1; }
+        let b: int32 = a + 1;
+        while (b < end && self.text[b] != ' ') { b += 1; }
+        if (a >= end || b >= end) { throw HttpProblem.Refused(400, "a bad request line"); }
+        self.method = self.text.substring(0, a);
+        self.target = self.text.substring(a + 1, b);
+        self.version = self.text.substring(b + 1, end);
         if (!isMethod(self.method)) { throw HttpProblem.Refused(400, "a bad method"); }
         if (self.version.contains(" ")) { throw HttpProblem.Refused(400, "a bad request line"); }
         if (self.version == "HTTP/1.0") {
@@ -109,13 +134,10 @@ public class Head {
         if (self.target.length == 0 || self.target[0] != '/') {
             throw HttpProblem.Refused(400, "the target must start with '/'");
         }
-        let q: int32? = self.target.indexOf("?");
-        if (q != null) {
-            self.path = self.target.substring(0, q!);
-            self.query = self.target.substring(q! + 1);
-        } else {
-            self.path = self.target;
-        }
+        let q: int32 = a + 1;
+        while (q < b && self.text[q] != '?') { q += 1; }
+        self.path = self.text.substring(a + 1, q);
+        self.query = q < b ? self.text.substring(q + 1, b) : "";
     }
 }
 
@@ -176,16 +198,33 @@ function isMethod(s: String): bool {
     return true;
 }
 
-/** A token of RFC 9110: letters, digits and !#$%&'*+-.^_`|~ (no spaces, no ':'). */
-function isToken(s: String): bool {
-    if (s.length == 0) { return false; }
-    for (c in s) {
+/** A token of RFC 9110 (text from `from` to `to`): letters, digits and !#$%&'*+-.^_`|~ (no spaces, no ':'). */
+function isToken(text: String, from: int32, to: int32): bool {
+    if (to <= from) { return false; }
+    for (i in from..to) {
+        let c: byte = text[i];
         let ok: bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-            || "!#$%&'*+-.^_`|~".contains(stringOf([c]));
+            || c == '!' || c == '#' || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+'
+            || c == '-' || c == '.' || c == '^' || c == '_' || c == '`' || c == '|' || c == '~';
         if (!ok) { return false; }
     }
     return true;
 }
+
+/** Whether a header's value has the word, ignoring case ("Keep-Alive, Upgrade" has "keep-alive"). */
+function hasWord(value: String, word: String): bool {
+    let n: int32 = word.length;
+    let i: int32 = 0;
+    while (i + n <= value.length) {
+        let j: int32 = 0;
+        while (j < n && lower(value[i + j]) == lower(word[j])) { j += 1; }
+        if (j == n) { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+function lower(c: byte): byte { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
 /** The text of a status: "OK", "Not Found"... */
 public function reason(status: int32): String {

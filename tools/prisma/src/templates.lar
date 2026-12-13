@@ -259,7 +259,7 @@ class Writer {
             if (n.raw) {
                 self.line(indent, "${out}.add(\"\${${n.text}}\");");
             } else {
-                self.line(indent, "${out}.add(escapeHtml(\"\${${n.text}}\"));");
+                self.line(indent, "escapeHtmlInto(${out}, \"\${${n.text}}\");");
             }
         } else if (k == "if") {
             self.line(indent, "// ${self.file}:${n.line}");
@@ -456,7 +456,7 @@ function larimarOf(t: Template, all: Template[], prefix: String): String throws 
     let w: Writer = { prefix: prefix, file: t.file, template: t };
     let head: StringBuilder = {};
     head.add("// Generated from ${t.file} by Prisma's templates tool: do not edit it, edit the template.\n\n");
-    head.add("import prisma { escapeHtml, Template };\n");
+    head.add("import prisma { escapeHtmlInto, Template };\n");
     let imported: String[*] = [];
     for (p in t.params) {
         if (p.module.length > 0) {

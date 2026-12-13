@@ -216,15 +216,12 @@ public class Router {
 
     /** Answers ctx: its befores, its route (or a file, or 404/405), its error page, its afters. */
     function handle(ctx: Context): void {
-        let segments: String[*] = ctx.head.path.split("/");
-        if (segments.length > 2 && segments[segments.length - 1].length == 0) {   // "/users/" is "/users"
-            segments.pop();
-        }
+        let path: String = ctx.head.path;
         for (f in self.befores) {
             if (ctx.halted) { break; }
-            if (matches(f.parts, segments)) { f.handler(ctx); }
+            if (matches(f.parts, path)) { f.handler(ctx); }
         }
-        if (!ctx.halted) { self.dispatch(ctx, segments); }
+        if (!ctx.halted) { self.dispatch(ctx, path); }
         for (page in self.pages) {
             if (page.code == ctx.code) {
                 page.handler(ctx);
@@ -232,7 +229,7 @@ public class Router {
             }
         }
         for (f in self.afters) {
-            if (matches(f.parts, segments)) { f.handler(ctx); }
+            if (matches(f.parts, path)) { f.handler(ctx); }
         }
     }
 
@@ -240,21 +237,27 @@ public class Router {
      * Answers ctx with the route of its method and path, or a static file: 404 when nothing matches, 405
      * when a path matches with another method. HEAD is answered by the GET route (without the body).
      */
-    function dispatch(ctx: Context, segments: String[]): void {
+    function dispatch(ctx: Context, path: String): void {
         let method: String = ctx.head.method == "HEAD" ? "GET" : ctx.head.method;
         let other: bool = false;
         for (route in self.routes) {
-            if (!matches(route.parts, segments)) { continue; }
+            if (!matches(route.parts, path)) { continue; }
             if (route.method != method) {
                 other = true;
                 continue;
             }
             ctx.params.clear();
+            let pos: int32 = 1;
+            let end: int32 = pathEnd(path);
             for (i, part in route.parts) {
+                if (i == 0) { continue; }
+                let next: int32 = segmentEnd(path, pos, end);
                 if (part.startsWith(":")) {
-                    let value: String = Url.decode(segments[i]) ?? segments[i];
+                    let segment: String = path.substring(pos, next);
+                    let value: String = Url.decode(segment) ?? segment;
                     ctx.params[part.substring(1).clone()] = value.clone();
                 }
+                pos = next + 1;
             }
             route.handler(ctx);
             return;
@@ -359,18 +362,49 @@ public function contentTypeOf(path: String): String {
 }
 
 
-/** Whether a route's parts match the segments of a path: ":name" takes one, a last "*" takes the rest. */
-function matches(parts: String[], segments: String[]): bool {
+/**
+ * Whether a route's parts ("", "users", ":id") match a path ("/users/7"), walking it without cutting it:
+ * ":name" takes one segment, a last "*" takes the rest; a last '/' of the path does not count.
+ */
+function matches(parts: String[], path: String): bool {
     let n: int32 = parts.length;
     let rest: bool = n > 0 && parts[n - 1] == "*";
-    if (rest ? segments.length < n - 1 : segments.length != n) { return false; }
+    if (n == 1 && rest) { return true; }                       // "*": every path
+    let end: int32 = pathEnd(path);
+    let pos: int32 = 1;                                        // after the first '/'
     for (i, part in parts) {
+        if (i == 0) { continue; }                              // the "" before the first '/'
         if (rest && i == n - 1) { return true; }
-        if (part.startsWith(":")) {
-            if (segments[i].length == 0) { return false; }
-            continue;
+        if (pos > end) { return false; }                       // the path has fewer segments
+        let next: int32 = segmentEnd(path, pos, end);
+        if (part.length > 0 && part[0] == ':') {
+            if (next == pos) { return false; }
+        } else if (!sameText(part, path, pos, next)) {
+            return false;
         }
-        if (part != segments[i]) { return false; }
+        pos = next + 1;
+    }
+    return pos > end;                                          // and no segment is left over
+}
+
+/** Where a path ends without its last '/' ("/users/" -> 6); "/" stays "/". */
+function pathEnd(path: String): int32 {
+    let n: int32 = path.length;
+    return n > 1 && path[n - 1] == '/' ? n - 1 : n;
+}
+
+/** Where the segment that starts at `from` ends: its '/', or `end`. */
+function segmentEnd(path: String, from: int32, end: int32): int32 {
+    let i: int32 = from;
+    while (i < end && path[i] != '/') { i += 1; }
+    return i;
+}
+
+/** Whether `part` is the text of `path` from `from` to `to`. */
+function sameText(part: String, path: String, from: int32, to: int32): bool {
+    if (part.length != to - from) { return false; }
+    for (i, c in part) {
+        if (path[from + i] != c) { return false; }
     }
     return true;
 }
@@ -407,9 +441,14 @@ public class Cookie {
 /** A text without what a cookie cannot hold: control bytes, spaces, '"', ',', ';' and '\\'. */
 function cookieSafe(s: String): String {
     let b: StringBuilder = {};
-    for (c in s) {
-        if (c > 32 && c != 127 && c != '"' && c != ',' && c != ';' && c != '\\') { b.add(stringOf([c])); }
+    let from: int32 = 0;
+    for (i, c in s) {
+        if (c <= 32 || c == 127 || c == '"' || c == ',' || c == ';' || c == '\\') {
+            b.add(s.substring(from, i));
+            from = i + 1;
+        }
     }
+    b.add(s.substring(from));
     return b.toString();
 }
 
@@ -438,6 +477,9 @@ public class Context {
     let sessionLoaded: bool = false;
     let sessionChanged: bool = false;
     let formData: Form? = null;
+    /** The query, read the first time ctx.query is called. */
+    let queryData: String[String] = {};
+    let queryRead: bool = false;
 
     /** A field of the form sent (application/x-www-form-urlencoded or multipart/form-data), or null. */
     function form(name: String): String? {
@@ -579,11 +621,15 @@ public class Context {
 
     /** A parameter of the query ("?page=2": query("page")), decoded; null if there is none. */
     function query(name: String): String? {
-        let q: Table = Url.parseQuery(self.head.query);
-        for (key, value in q.fields) {
-            if (key == name && value is String s) { return s.clone(); }
+        if (!self.queryRead) {
+            self.queryRead = true;
+            let q: Table = Url.parseQuery(self.head.query);
+            for (key, value in q.fields) {
+                if (value is String s && !self.queryData.containsKey(key)) { self.queryData[key.clone()] = s.clone(); }
+            }
         }
-        return null;
+        let v: String? = self.queryData[name];
+        return v != null ? v!.clone() : null;
     }
 
     /** A header of the request (the name ignoring case), or null. */
@@ -651,32 +697,37 @@ public class Context {
     }
 }
 
-/** A text for HTML: & < > " and ' as entities. The templates write every {expression} through it. */
+/** A text for HTML: & < > " and ' as entities. */
 public function escapeHtml(s: String): String {
-    let plain: bool = true;
-    for (c in s) {
-        if (c == '&' || c == '<' || c == '>' || c == '"' || c == '\'') { plain = false; }
-    }
-    if (plain) { return s.clone(); }
     let b: StringBuilder = {};
-    for (c in s) {
-        if (c == '&') { b.add("&amp;"); }
-        else if (c == '<') { b.add("&lt;"); }
-        else if (c == '>') { b.add("&gt;"); }
-        else if (c == '"') { b.add("&quot;"); }
-        else if (c == '\'') { b.add("&#39;"); }
-        else { b.add(stringOf([c])); }
-    }
+    escapeHtmlInto(b, s);
     return b.toString();
+}
+
+/** Adds s to out with & < > " and ' as entities: what the templates write every {expression} with. */
+public function escapeHtmlInto(out: StringBuilder, s: String): void {
+    let from: int32 = 0;
+    for (i, c in s) {
+        if (c == '&' || c == '<' || c == '>' || c == '"' || c == '\'') {
+            out.add(s.substring(from, i));
+            out.add(c == '&' ? "&amp;" : c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '"' ? "&quot;" : "&#39;");
+            from = i + 1;
+        }
+    }
+    out.add(s.substring(from));
 }
 
 /** A text without \r and \n. */
 function clean(s: String): String {
-    if (!s.contains("\r") && !s.contains("\n")) { return s.clone(); }
     let b: StringBuilder = {};
-    for (c in s) {
-        if (c != '\r' && c != '\n') { b.add(stringOf([c])); }
+    let from: int32 = 0;
+    for (i, c in s) {
+        if (c == '\r' || c == '\n') {
+            b.add(s.substring(from, i));
+            from = i + 1;
+        }
     }
+    b.add(s.substring(from));
     return b.toString();
 }
 
