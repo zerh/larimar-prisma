@@ -726,7 +726,7 @@ class Server implements TcpHandler {
                 return;
             }
             input.drop();
-            if (input.pos == input.buf.length) { return; }
+            if (input.pos == input.size()) { return; }
         }
     }
 
@@ -736,14 +736,14 @@ class Server implements TcpHandler {
             head: { text: "" }, secret: self.secret, sessionMaxAge: self.sessionMaxAge, secureCookies: self.secure
         };
         try {
-            let end: int32 = headEnd(input.buf, input.pos);
+            let end: int32 = headEnd(input.bytes(), input.pos);
             while (end < 0) {
-                if (input.buf.length - input.pos > MAX_HEAD) { throw HttpProblem.Refused(431, "the head is too large"); }
+                if (input.size() - input.pos > MAX_HEAD) { throw HttpProblem.Refused(431, "the head is too large"); }
                 if (!input.fill()) { return false; }
-                end = headEnd(input.buf, input.pos);
+                end = headEnd(input.bytes(), input.pos);
             }
             if (end - input.pos > MAX_HEAD) { throw HttpProblem.Refused(431, "the head is too large"); }
-            ctx.head = { text: stringOfRange(input.buf, input.pos, end - 4) };
+            ctx.head = { text: stringOfRange(input.bytes(), input.pos, end - 4) };
             ctx.head.parse();
             input.pos = end;
             if (ctx.head.chunked) {
@@ -766,15 +766,48 @@ class Server implements TcpHandler {
     }
 }
 
-/** The bytes read from a connection, and how far they were used. */
+/**
+ * The bytes read from a connection, and how far they were used. A request that arrives in one read (the
+ * usual) is read where it was read to, in `chunk`, without copying it; one that arrives in parts is put
+ * together in `buf`.
+ */
 class Input {
     let client: Connection;
+    let chunk: byte[*] = buffer(16384);
+    let length: int32 = 0;              // the bytes of chunk that were read
     let buf: byte[*] = [];
+    let slow: bool = false;             // the bytes are in buf, not in chunk
     let pos: int32 = 0;
-    let chunk: byte[*] = buffer(8192);
+
+    /** The bytes read and not forgotten yet: those of chunk, or of buf. */
+    function bytes(): byte[*] in self { return self.slow ? self.buf : self.chunk; }
+
+    /** The byte at i of bytes(). */
+    function at(i: int32): byte { return self.slow ? self.buf[i] : self.chunk[i]; }
+
+    /** Adds n bytes from pos to the body of ctx. */
+    function take(ctx: Context, n: int32): void {
+        if (self.slow) {
+            for (i in self.pos..(self.pos + n)) { ctx.body.push(self.buf[i]); }
+        } else {
+            for (i in self.pos..(self.pos + n)) { ctx.body.push(self.chunk[i]); }
+        }
+    }
+
+    /** How many bytes of bytes() were read. */
+    function size(): int32 { return self.slow ? self.buf.length : self.length; }
 
     /** Reads what has arrived; false when the client closed. A failed read is Refused(0): close, without answer. */
     function fill(): bool throws HttpProblem {
+        if (!self.slow && self.pos < self.length) {      // a part of a request is in chunk: put it together in buf
+            self.buf.clear();
+            for (i in self.pos..self.length) { self.buf.push(self.chunk[i]); }
+            self.pos = 0;
+            self.slow = true;
+        } else if (!self.slow) {
+            self.pos = 0;
+            self.length = 0;
+        }
         let n: int32 = 0;
         try {
             n = self.client.read(self.chunk);
@@ -782,26 +815,29 @@ class Input {
             throw HttpProblem.Refused(0, "the connection failed");
         }
         if (n == 0) { return false; }
-        for (i in 0..n) { self.buf.push(self.chunk[i]); }
+        if (self.slow) {
+            for (i in 0..n) { self.buf.push(self.chunk[i]); }
+        } else {
+            self.length = n;
+        }
         return true;
     }
 
-    /** Forgets the bytes already used. */
+    /** Forgets the bytes already used: when all of them were, it goes back to reading in chunk. */
     function drop(): void {
-        if (self.pos == 0) { return; }
-        let rest: byte[*] = [];
-        for (i in self.pos..self.buf.length) { rest.push(self.buf[i]); }
+        if (self.pos < self.size()) { return; }           // the next request (pipelined) is already here
+        self.slow = false;
         self.buf.clear();
-        for (b in rest) { self.buf.push(b); }
+        self.length = 0;
         self.pos = 0;
     }
 
     /** Takes n bytes into the body of ctx. */
     function exactly(ctx: Context, n: int32): void throws HttpProblem {
-        while (self.buf.length - self.pos < n) {
+        while (self.size() - self.pos < n) {
             if (!self.fill()) { throw HttpProblem.Refused(400, "the body ended early"); }
         }
-        for (i in self.pos..(self.pos + n)) { ctx.body.push(self.buf[i]); }
+        self.take(ctx, n);
         self.pos += n;
     }
 
@@ -817,26 +853,26 @@ class Input {
             }
             if ((ctx.body.length as int64) + size > max) { throw HttpProblem.Refused(413, "the body is too large"); }
             let n: int32 = size as int32;
-            while (self.buf.length - self.pos < n + 2) {
+            while (self.size() - self.pos < n + 2) {
                 if (!self.fill()) { throw HttpProblem.Refused(400, "the body ended early"); }
             }
-            if (self.buf[self.pos + n] != '\r' || self.buf[self.pos + n + 1] != '\n') {
+            if (self.at(self.pos + n) != '\r' || self.at(self.pos + n + 1) != '\n') {
                 throw HttpProblem.Refused(400, "a chunk without its CRLF");
             }
-            for (i in self.pos..(self.pos + n)) { ctx.body.push(self.buf[i]); }
+            self.take(ctx, n);
             self.pos += n + 2;
         }
     }
 
     /** The next line of the body (a chunk size or a trailer), at most 1 KB. */
     function line(): String throws HttpProblem {
-        let end: int32 = lineEnd(self.buf, self.pos);
+        let end: int32 = lineEnd(self.bytes(), self.pos);
         while (end < 0) {
-            if (self.buf.length - self.pos > 1024) { throw HttpProblem.Refused(400, "a line too long"); }
+            if (self.size() - self.pos > 1024) { throw HttpProblem.Refused(400, "a line too long"); }
             if (!self.fill()) { throw HttpProblem.Refused(400, "the body ended early"); }
-            end = lineEnd(self.buf, self.pos);
+            end = lineEnd(self.bytes(), self.pos);
         }
-        let text: String = stringOfRange(self.buf, self.pos, end);
+        let text: String = stringOfRange(self.bytes(), self.pos, end);
         self.pos = end + 2;
         return text;
     }
