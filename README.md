@@ -359,7 +359,7 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
   folder is sent; a file over `r.maxFile` (10 MB) too, because the file is read whole.
 - **`Context`:** `method()`, `path()`, `param(name)`, `query(name)`, `header(name)`, `bodyText()`,
   `bodyJson()`; the answer with `status(code)`, `setHeader(name, value)`, `text`, `html`, `json`,
-  `bytes(data, contentType)`, `redirect(url)`, and `halt()`. The answer is written when the handler and the
+  `bytes(data, contentType)`, `render(template)`, `redirect(url)`, and `halt()`. The answer is written when the handler and the
   afters return. `Files.readBytes(path)` (`std.io.files`) gives a whole file as bytes, for
   `ctx.bytes`.
 - **Error pages:** `r.error(code, h)` runs after the route (and before the afters) when the answer has that
@@ -430,8 +430,8 @@ and `templates/base.html` is the layout:
 ```actionscript
 import templates.profile as Profile;
 
-r.get("/profile", (ctx: Context) -> { ctx.html(Profile.page(user, posts)); });
-r.get("/profile/posts", (ctx: Context) -> { ctx.html(Profile.postListPage(posts)); });   // the fragment alone (htmx)
+r.get("/profile", (ctx: Context) -> { ctx.render(Profile.Page { user: user, posts: posts }); });
+r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts: posts }); });   // the fragment alone (htmx)
 ```
 
 | Template | What it does |
@@ -448,8 +448,10 @@ r.get("/profile/posts", (ctx: Context) -> { ctx.html(Profile.postListPage(posts)
 | `{| text |}` | the text as it is, braces included |
 | `{/}` | closes the last block |
 
-Each module has `page(params): String` and `render(out: StringBuilder, params)`, and the same pair for each
-fragment (`postListPage`, `postList`). A `{` followed by a space or a line break, or by `name:`, is text, so
+Each module has a class `Page` whose fields are the parameters, for `ctx.render(Profile.Page { ... })`, and
+one for each fragment, named after it (`PostList`). It also has `page(params): String`, the HTML as text
+(for an email, say), and `render(out, params)`, and the same pair for each fragment (`postListPage`,
+`postList`). A `{` followed by a space or a line break, or by `name:`, is text, so
 CSS and JavaScript need nothing special. A line with only a block tag or a comment leaves no empty line.
 The generated code has `// templates/profile.html:7` above each expression, to find what an error of the
 compiler is about.

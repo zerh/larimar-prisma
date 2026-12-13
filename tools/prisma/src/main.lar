@@ -101,7 +101,7 @@ function newProject(name: String, library: String): int32 {
                     port: 8080,
                     routes: (r: Router) -> {
                         r.staticFiles("/assets", "public");
-                        r.get("/", (ctx: Context) -> { ctx.html(Index.page("${name}")); });
+                        r.get("/", (ctx: Context) -> { ctx.render(Index.Page { app: "${name}" }); });
                         r.get("/hello/:name", (ctx: Context) -> { ctx.text("Hola, \${ctx.param("name")}"); });
                     }
                 });

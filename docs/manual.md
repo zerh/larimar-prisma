@@ -193,6 +193,7 @@ afters return.
 | Method | What it does |
 |---|---|
 | `status(code)` | the status (200 unless another is set) |
+| `render(t)` | a template (chapter 9): `ctx.render(Profile.Page { user: u })` |
 | `text(s)`, `html(s)` | text, HTML |
 | `json(t)` | a `Table` as JSON |
 | `bytes(data, contentType)` | bytes: a file, an image, anything binary |
@@ -436,14 +437,14 @@ and its layout, `templates/base.html`:
 </html>
 ```
 
-Each module has `page(params): String` and `render(out: StringBuilder, params)`, and the same pair for
-each fragment:
+Each module has a class `Page` whose fields are the parameters, for `ctx.render`, and one for each
+fragment, named after it (`postList` gives `PostList`, with only the parameters it uses):
 
 ```larimar
 import templates.profile as Profile;
 
-r.get("/profile", (ctx: Context) -> { ctx.html(Profile.page(user, posts)); });
-r.get("/profile/posts", (ctx: Context) -> { ctx.html(Profile.postListPage(posts)); });   // the fragment alone
+r.get("/profile", (ctx: Context) -> { ctx.render(Profile.Page { user: user, posts: posts }); });
+r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts: posts }); });   // the fragment alone
 ```
 
 ### The tags
@@ -482,7 +483,7 @@ the whole page.
 ```larimar
 r.post("/posts", (ctx: Context) -> {
     // add the post, then answer only the list
-    ctx.html(Profile.postListPage(posts));
+    ctx.render(Profile.PostList { posts: posts });
 });
 ```
 
@@ -601,6 +602,7 @@ What is the application's:
 | `Prisma` | the fields of the server |
 | `Router` | `get`, `post`, `put`, `patch`, `delete`, `before`, `after`, `error`, `controller`, `path`, `staticFiles`, `csrf`, `maxFile` |
 | `Controller` | `routes(r: Router in self)` |
+| `Template` | `render(out: StringBuilder)`: what the classes of the templates implement |
 | `Context` | chapter 5 |
 | `Cookie` | chapter 7 |
 | `escapeHtml(s)` | `&`, `<`, `>`, `"` and `'` as entities |

@@ -327,8 +327,35 @@ class Writer {
             self.line(1, "${id}(prismaOut${fc});");
             self.line(1, "return prismaOut.toString().clone();");
             self.line(0, "}");
+            self.templateClass(className(id), id, f, false);
             self.fragments(f, all);
         }
+    }
+
+    /**
+     * A class for ctx.render: its fields are the parameters (of the template, or those a fragment uses), and
+     * its render writes it. ctx.render(Profile.Page { user: u, posts: p }).
+     */
+    function templateClass(name: String, writer: String, node: Node, whole: bool): void {
+        let call: StringBuilder = {};
+        self.line(0, "");
+        self.line(0, "/** ${self.file}${whole ? "" : ", its fragment"}, for ctx.render: its fields are what it shows. */");
+        self.line(0, "public class ${name} implements Template {");
+        for (p in self.template.params) {
+            if (whole || uses(node, p.name)) {
+                self.line(1, "let ${p.name}: ${p.type.replace("[]", "[*]")};");
+                call.add(", self.${p.name}");
+            }
+        }
+        if (whole) {
+            for (insert in self.template.inserts) {
+                self.line(1, "let insert_${insert}: String? = null;");
+                call.add(", self.insert_${insert}");
+            }
+        }
+        self.line(0, "");
+        self.line(1, "override function render(out: StringBuilder): void { ${writer}(out${call.toString()}); }");
+        self.line(0, "}");
     }
 
     /** {#include base} ... {/include}: its sections, then base's render with them. */
@@ -429,7 +456,7 @@ function larimarOf(t: Template, all: Template[], prefix: String): String throws 
     let w: Writer = { prefix: prefix, file: t.file, template: t };
     let head: StringBuilder = {};
     head.add("// Generated from ${t.file} by Prisma's templates tool: do not edit it, edit the template.\n\n");
-    head.add("import prisma { escapeHtml };\n");
+    head.add("import prisma { escapeHtml, Template };\n");
     let imported: String[*] = [];
     for (p in t.params) {
         if (p.module.length > 0) {
@@ -468,6 +495,7 @@ function larimarOf(t: Template, all: Template[], prefix: String): String throws 
     w.line(1, "render(prismaOut${call});");
     w.line(1, "return prismaOut.toString().clone();");
     w.line(0, "}");
+    w.templateClass("Page", "render", t.root, true);
     w.fragments(t.root, all);
     return "${head.toString()}${w.code.toString()}";
 }
@@ -517,6 +545,12 @@ function hasWord(text: String, word: String): bool {
         at = text.indexOf(word, at! + 1);
     }
     return false;
+}
+
+/** The class of a fragment: "postList" -> "PostList". */
+function className(id: String): String {
+    let first: String = stringOf([id[0]]).toUpperCase();
+    return "${first}${id.substring(1)}";
 }
 
 /** "id=list rendered=false" -> "list". */

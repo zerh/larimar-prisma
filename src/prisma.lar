@@ -93,6 +93,14 @@ public function start(app: Prisma in default): void throws NetError {
     server.run();
 }
 
+/**
+ * A template made by `larimar prisma`, with its data: ctx.render(Profile.Page { user: u, posts: p }). Its
+ * render writes it in `out`.
+ */
+public interface Template {
+    function render(out: StringBuilder): void;
+}
+
 /** A class whose methods answer requests: routes() adds them, as references (self::list). */
 public interface Controller {
     function routes(router: Router in self): void;
@@ -416,6 +424,8 @@ public class Context {
     let headers: Header[*] = [];
     let contentType: String = "text/plain; charset=utf-8";
     let output: String = "";
+    /** Where ctx.render writes a template (output is then a view of it). */
+    let page: StringBuilder = {};
     /** The answer, when it is bytes (ctx.bytes). */
     let binary: byte[*] = [];
     let isBinary: bool = false;
@@ -616,6 +626,15 @@ public class Context {
         self.isBinary = false;
         self.contentType = "text/html; charset=utf-8";
         self.output = s.clone();
+    }
+
+    /** Answers with a template (HTML): ctx.render(Profile.Page { user: u, posts: p }). */
+    function render(t: Template): void {
+        self.isBinary = false;
+        self.contentType = "text/html; charset=utf-8";
+        self.page.clear();
+        t.render(self.page);
+        self.output = self.page.toString();
     }
 
     /** Answers with JSON. */

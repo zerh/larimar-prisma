@@ -126,7 +126,7 @@
         r.get(<span class="s">"/:id"</span>, <span class="k">self</span>::show);
     }
     <span class="k">function</span> list(ctx: <span class="t">Context</span>): <span class="k">void</span> {
-        ctx.html(<span class="t">UserList</span>.page(users()));
+        ctx.render(<span class="t">UserList</span>.<span class="t">Page</span> { users: users() });
     }
     <span class="k">function</span> show(ctx: <span class="t">Context</span>): <span class="k">void</span> {
         ctx.json({ id: ctx.param(<span class="s">"id"</span>) });

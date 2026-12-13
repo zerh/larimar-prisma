@@ -193,6 +193,7 @@ los afters terminan.
 | Método | Qué hace |
 |---|---|
 | `status(código)` | el código (200 si no se pone otro) |
+| `render(t)` | una plantilla (capítulo 9): `ctx.render(Profile.Page { user: u })` |
 | `text(s)`, `html(s)` | texto, HTML |
 | `json(t)` | una `Table` como JSON |
 | `bytes(datos, contentType)` | bytes: un archivo, una imagen, cualquier cosa binaria |
@@ -436,14 +437,14 @@ y su layout, `templates/base.html`:
 </html>
 ```
 
-Cada módulo tiene `page(parámetros): String` y `render(out: StringBuilder, parámetros)`, y el mismo par
-para cada fragmento:
+Cada módulo tiene una clase `Page` cuyos campos son los parámetros, para `ctx.render`, y una para cada
+fragmento, con su nombre (`postList` da `PostList`, con solo los parámetros que usa):
 
 ```larimar
 import templates.profile as Profile;
 
-r.get("/profile", (ctx: Context) -> { ctx.html(Profile.page(user, posts)); });
-r.get("/profile/posts", (ctx: Context) -> { ctx.html(Profile.postListPage(posts)); });   // el fragmento solo
+r.get("/profile", (ctx: Context) -> { ctx.render(Profile.Page { user: user, posts: posts }); });
+r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts: posts }); });   // el fragmento solo
 ```
 
 ### Las etiquetas
@@ -484,7 +485,7 @@ parte sin cargar la página entera.
 ```larimar
 r.post("/posts", (ctx: Context) -> {
     // agrega el post, y responde solo la lista
-    ctx.html(Profile.postListPage(posts));
+    ctx.render(Profile.PostList { posts: posts });
 });
 ```
 
@@ -606,6 +607,7 @@ Lo que es de la aplicación:
 | `Prisma` | los campos del servidor |
 | `Router` | `get`, `post`, `put`, `patch`, `delete`, `before`, `after`, `error`, `controller`, `path`, `staticFiles`, `csrf`, `maxFile` |
 | `Controller` | `routes(r: Router in self)` |
+| `Template` | `render(out: StringBuilder)`: lo que implementan las clases de las plantillas |
 | `Context` | capítulo 5 |
 | `Cookie` | capítulo 7 |
 | `escapeHtml(s)` | `&`, `<`, `>`, `"` y `'` como entidades |
