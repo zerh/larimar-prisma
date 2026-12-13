@@ -345,6 +345,88 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
   SameSite=Lax, Secure with TLS).
 - **Each request has its own memory**, freed when its answer has been written.
 
+## Templates
+
+Templates are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference) and turned into Larimar
+modules by a small program that comes in this repository (`tools/templates`). The compiler then checks
+their expressions and types, and they run as plain code: no interpreter at run time.
+
+```
+my-app/
+├── templates/            the templates you write
+│   ├── base.html
+│   └── profile.html
+└── src/
+    └── templates/        what the tool writes (do not edit; add it to .gitignore)
+        ├── base.lar
+        └── profile.lar
+```
+
+Run it from your project, before `larimar build`, each time a template changes:
+
+```sh
+larimar run ../larimar-prisma/tools/templates -- templates src/templates
+```
+
+`templates/profile.html` becomes the module `templates.profile`:
+
+```html
+{@models.User user}
+{@models.Post[] posts}
+{! a comment !}
+{#include base}
+  {#title}Profile of {user.name}{/title}
+  <h1>Hola, {user.name}</h1>
+  <p>{user.bio.raw}</p>
+  {#fragment id=postList}
+  <ul id="posts">
+    {#for p in posts}
+    <li>{p.title}{#if p.likes > 10} (popular){#else if p.likes == 0} (new){/if}</li>
+    {/for}
+  </ul>
+  {/fragment}
+{/include}
+```
+
+and `templates/base.html` is the layout:
+
+```html
+<!doctype html>
+<html>
+<head><title>{#insert title}Prisma{/insert}</title></head>
+<body>
+  {#insert /}
+</body>
+</html>
+```
+
+```actionscript
+import templates.profile as Profile;
+
+r.get("/profile", (ctx: Context) -> { ctx.html(Profile.page(user, posts)); });
+r.get("/profile/posts", (ctx: Context) -> { ctx.html(Profile.postListPage(posts)); });   // the fragment alone (htmx)
+```
+
+| Template | What it does |
+|---|---|
+| `{@models.User user}` | a parameter: `import models { User };` and `user: User` |
+| `{expr}` | the value of a Larimar expression, escaped for HTML (`&`, `<`, `>`, `"`, `'`) |
+| `{expr.raw}` | the value without escaping: only for HTML you trust |
+| `{#if c}`, `{#else if c}`, `{#else}`, `{/if}` | conditions (Larimar expressions) |
+| `{#for p in posts}` ... `{/for}` | a loop (also `{#for i, p in posts}`) |
+| `{#include base}` ... `{/include}` | uses `base` as layout: `{#title}...{/title}` fills its `{#insert title}`, the rest its `{#insert /}` |
+| `{#insert name}default{/insert}` | in a layout: where a section goes, with what goes when none is given |
+| `{#fragment id=list}` ... `{/fragment}` | a part that is also rendered alone: `listPage(...)`, with only the parameters it uses; `rendered=false` leaves it out of the page |
+| `{! comment !}` | nothing |
+| `{| text |}` | the text as it is, braces included |
+| `{/}` | closes the last block |
+
+Each module has `page(params): String` and `render(out: StringBuilder, params)`, and the same pair for each
+fragment (`postListPage`, `postList`). A `{` followed by a space or a line break, or by `name:`, is text, so
+CSS and JavaScript need nothing special. A line with only a block tag or a comment leaves no empty line.
+The generated code has `// templates/profile.html:7` above each expression, to find what an error of the
+compiler is about.
+
 ## The parser
 
 `prisma.http` reads HTTP/1.1 (RFC 9112) and refuses what lenient parsers guess at, because that is where
@@ -355,5 +437,5 @@ body over `maxBody` (413). Pipelined requests are answered in order.
 
 ## Not yet
 
-Templates, a database, `Last-Modified`/`ETag` and 304 for static files, the `Date` header, an access log,
+A database, `Last-Modified`/`ETag` and 304 for static files, the `Date` header, an access log,
 CORS, sending big files by parts, WebSockets and SSE, HTTP/2.

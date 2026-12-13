@@ -632,6 +632,25 @@ public class Context {
     }
 }
 
+/** A text for HTML: & < > " and ' as entities. The templates write every {expression} through it. */
+public function escapeHtml(s: String): String {
+    let plain: bool = true;
+    for (c in s) {
+        if (c == '&' || c == '<' || c == '>' || c == '"' || c == '\'') { plain = false; }
+    }
+    if (plain) { return s.clone(); }
+    let b: StringBuilder = {};
+    for (c in s) {
+        if (c == '&') { b.add("&amp;"); }
+        else if (c == '<') { b.add("&lt;"); }
+        else if (c == '>') { b.add("&gt;"); }
+        else if (c == '"') { b.add("&quot;"); }
+        else if (c == '\'') { b.add("&#39;"); }
+        else { b.add(stringOf([c])); }
+    }
+    return b.toString();
+}
+
 /** A text without \r and \n. */
 function clean(s: String): String {
     if (!s.contains("\r") && !s.contains("\n")) { return s.clone(); }

@@ -3,6 +3,9 @@ import prisma;
 import prisma { Router, Context, Controller };
 import std.net { NetError };
 import std.net as Net;
+import models { User, Post };
+import templates.profile as Profile;
+import templates.parts.footer as Footer;
 
 /** The routes of /users: each one is a method of the class. */
 class Users implements Controller {
@@ -40,6 +43,15 @@ function main(): int32 {
                 });
                 r.after("*", (ctx: Context) -> { ctx.setHeader("X-Content-Type-Options", "nosniff"); });
                 r.get("/", (ctx: Context) -> { ctx.html("<h1>Hola desde Prisma</h1>"); });
+                r.get("/profile", (ctx: Context) -> {
+                    let user: User = { name: "Ana <admin>", bio: "<b>Hola</b>" };
+                    let posts: Post[*] = [Post { title: "Uno", likes: 20 }, Post { title: "Dos & tres" }];
+                    ctx.html("${Profile.page(user, posts)}${Footer.page()}");
+                });
+                r.get("/profile/posts", (ctx: Context) -> {           // the fragment alone (htmx)
+                    let posts: Post[*] = [Post { title: "Uno", likes: 20 }];
+                    ctx.html(Profile.postListPage(posts));
+                });
                 r.get("/api/secret", (ctx: Context) -> { ctx.text("secret"); });
                 r.get("/old", (ctx: Context) -> { ctx.redirect("/"); });
                 r.controller("/users", Users {});

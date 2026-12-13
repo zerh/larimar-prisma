@@ -1,0 +1,9 @@
+public class User {
+    let name: String;
+    let bio: String = "";
+}
+
+public class Post {
+    let title: String;
+    let likes: int32 = 0;
+}

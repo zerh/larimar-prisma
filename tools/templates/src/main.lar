@@ -1,0 +1,661 @@
+// The templates of Prisma: it turns templates written like Quarkus Qute into Larimar modules.
+//
+//   larimar run ../larimar-prisma/tools/templates -- templates src/templates
+//
+// Each templates/<path>.html becomes src/templates/<path>.lar (module templates.<path>), with
+//   render(prismaOut: StringBuilder, <params>)   writes it in a StringBuilder
+//   page(<params>): String                       gives it as text (for ctx.html)
+// and one pair like that for each fragment. The compiler then checks the expressions and their types.
+
+import std.io { IoError };
+import std.io.files as Files;
+import std.io.path as Path;
+
+/** A problem in a template: where, and what. */
+enum TemplateError { At(file: String, line: int32, why: String) }
+
+let TEXT: int32 = 0;
+let EXPR: int32 = 1;
+let OPEN: int32 = 2;
+let CLOSE: int32 = 3;
+let PARAM: int32 = 4;
+
+/** A piece of a template: text, an expression, or a tag. */
+class Token {
+    let kind: int32;
+    let text: String;           // the text, the expression, or the name of the tag
+    let args: String = "";      // what follows the name of a tag
+    let selfClosing: bool = false;
+    let raw: bool = false;      // {x.raw}: written without escaping
+    let line: int32;
+}
+
+/** A node of the tree of a template. */
+class Node {
+    let kind: String;           // "root", "text", "expr", "if", "else", "for", "fragment", "include", "insert", a section
+    let text: String = "";
+    let args: String = "";
+    let raw: bool = false;
+    let line: int32 = 0;
+    let children: Node[*] = [];
+}
+
+/** A parameter: {@models.User user}. */
+class Param {
+    let type: String;
+    let name: String;
+    let module: String = "";    // "models", for an import
+    let simple: String = "";    // "User", for that import
+}
+
+/** A template being turned into Larimar. */
+class Template {
+    let file: String;           // templates/users/list.html
+    let name: String;           // users/list
+    let source: String;
+    let tokens: Token[*] = [];
+    let pos: int32 = 0;
+    let root: Node = { kind: "root" };
+    let params: Param[*] = [];
+    let inserts: String[*] = [];
+
+    function fail(line: int32, why: String): void throws TemplateError {
+        throw TemplateError.At(self.file.clone(), line, why.clone());
+    }
+
+    /** Cuts the source in tokens. A line with only a block tag ({#if}, {/for}, {@...}) leaves nothing. */
+    function lex(): void throws TemplateError {
+        let s: String = self.source;
+        let n: int32 = s.length;
+        let i: int32 = 0;
+        let line: int32 = 1;
+        let textStart: int32 = 0;
+        let textLine: int32 = 1;
+        while (i < n) {
+            let c: byte = s[i];
+            if (c == '{' && i + 1 < n && isTagStart(s[i + 1]) && !objectKey(s, i + 1)) {
+                let d: byte = s[i + 1];
+                if (d == '|' || d == '!') {                       // {| raw text |} and {! comment !}
+                    let endMark: String = d == '|' ? "|}" : "!}";
+                    let end: int32? = s.indexOf(endMark, i + 2);
+                    if (end == null) { self.fail(line, "'{${stringOf([d])}' without its '${endMark}'"); }
+                    let from: int32 = lineStart(s, i);
+                    let to: int32 = lineEnd(s, end! + 2);
+                    let gone: bool = d == '!' && from >= 0 && to >= 0;    // a comment alone on its line
+                    self.text(textStart, gone ? from : i, textLine);
+                    if (d == '|') { self.tokens.push(Token { kind: TEXT, text: s.substring(i + 2, end!).clone(), line: line }); }
+                    line += newlines(s, i, end! + 2);
+                    i = end! + 2;
+                    if (gone && to < n) {
+                        i = to + 1;
+                        line += 1;
+                    }
+                    textStart = i;
+                    textLine = line;
+                    continue;
+                }
+                let close: int32 = matchingBrace(s, i);
+                if (close < 0) { self.fail(line, "'{' without its '}'"); }
+                let inner: String = s.substring(i + 1, close).trim();
+                let block: bool = d == '#' || d == '/' || d == '@';
+                let lineFrom: int32 = lineStart(s, i);
+                let lineTo: int32 = lineEnd(s, close + 1);
+                let alone: bool = block && lineFrom >= 0 && lineTo >= 0;
+                self.text(textStart, alone ? lineFrom : i, textLine);
+                self.tag(inner, line);
+                line += newlines(s, i, close + 1);
+                i = close + 1;
+                if (alone) {
+                    i = lineTo;
+                    if (i < n) {
+                        i += 1;                                   // the line break
+                        line += 1;
+                    }
+                }
+                textStart = i;
+                textLine = line;
+                continue;
+            }
+            if (c == '\n') { line += 1; }
+            i += 1;
+        }
+        self.text(textStart, n, textLine);
+    }
+
+    function text(from: int32, to: int32, line: int32): void {
+        if (to > from) { self.tokens.push(Token { kind: TEXT, text: self.source.substring(from, to).clone(), line: line }); }
+    }
+
+    /** A tag, without its braces: "#if x", "/if", "@User u", "user.name". */
+    function tag(inner: String, line: int32): void throws TemplateError {
+        let first: byte = inner[0];
+        if (first == '/') {
+            self.tokens.push(Token { kind: CLOSE, text: inner.substring(1).trim().clone(), line: line });
+            return;
+        }
+        if (first == '@') {
+            let body: String = inner.substring(1).trim();
+            let space: int32 = lastSpace(body);
+            if (space < 0) { self.fail(line, "a parameter needs a type and a name: {@models.User user}"); }
+            self.tokens.push(Token { kind: PARAM, text: body.substring(space + 1).clone(), args: body.substring(0, space).trim().clone(), line: line });
+            return;
+        }
+        if (first == '#') {
+            let body: String = inner.substring(1).trim();
+            let selfClosing: bool = body.endsWith("/");
+            if (selfClosing) { body = body.substring(0, body.length - 1).trim(); }
+            let space: int32? = body.indexOf(" ");
+            let name: String = space != null ? body.substring(0, space!) : body;
+            let args: String = space != null ? body.substring(space! + 1).trim() : "";
+            self.tokens.push(Token { kind: OPEN, text: name.clone(), args: args.clone(), selfClosing: selfClosing, line: line });
+            return;
+        }
+        let raw: bool = inner.endsWith(".raw");
+        let expr: String = raw ? inner.substring(0, inner.length - 4) : inner;
+        self.tokens.push(Token { kind: EXPR, text: expr.clone(), raw: raw, line: line });
+    }
+
+    /** Builds the tree from the tokens. */
+    function parse(): void throws TemplateError {
+        for (t in self.tokens) {
+            if (t.kind == PARAM) { self.addParam(t); }
+        }
+        self.children(self.root, "", 0);
+    }
+
+    function addParam(t: Token): void throws TemplateError {
+        if (!isName(t.text)) { self.fail(t.line, "'${t.text}' is not a name"); }
+        let type: String = t.args;
+        let base: String = type;
+        let cut: int32 = base.length;
+        for (i, c in base) {
+            if ((c == '[' || c == '?') && i < cut) { cut = i; }
+        }
+        let bare: String = base.substring(0, cut);
+        let dot: int32 = lastIndexOf(bare, '.');
+        if (dot < 0) {
+            self.params.push(Param { type: type.clone(), name: t.text.clone() });
+            return;
+        }
+        let simple: String = bare.substring(dot + 1);
+        let shown: String = "${simple}${base.substring(cut)}";
+        self.params.push(Param { type: shown.clone(), name: t.text.clone(), module: bare.substring(0, dot).clone(), simple: simple.clone() });
+    }
+
+    /** Reads tokens into parent until {/closing} (or the end, for the root). */
+    function children(parent: Node, closing: String, line: int32): void throws TemplateError {
+        while (self.pos < self.tokens.length) {
+            let t: Token = self.tokens[self.pos];
+            self.pos += 1;
+            if (t.kind == PARAM) { continue; }
+            if (t.kind == TEXT) {
+                parent.children.push(Node { kind: "text", text: t.text.clone(), line: t.line });
+                continue;
+            }
+            if (t.kind == EXPR) {
+                parent.children.push(Node { kind: "expr", text: t.text.clone(), raw: t.raw, line: t.line });
+                continue;
+            }
+            if (t.kind == CLOSE) {
+                if (t.text == closing || (t.text == "" && closing != "")) { return; }   // {/} closes any
+                if (closing == "") { self.fail(t.line, "{/${t.text}} without {#${t.text}}"); }
+                self.fail(t.line, "{/${t.text}} where {/${closing}} was expected");
+            }
+            if (t.text == "else") {
+                if (closing != "if") { self.fail(t.line, "{#else} outside an {#if}"); }
+                parent.children.push(Node { kind: "else", args: t.args.clone(), line: t.line });
+                continue;
+            }
+            parent.children.push(Node { kind: t.text.clone(), args: t.args.clone(), line: t.line });
+            if (!t.selfClosing) { self.children(parent.children[parent.children.length - 1], t.text, t.line); }
+        }
+        if (closing != "") { self.fail(line, "{#${closing}} without {/${closing}}"); }
+    }
+
+    /** The names of its inserts, in order: {#insert title} is "title"; {#insert} is "body". */
+    function findInserts(node: Node): void {
+        for (child in node.children) {
+            if (child.kind == "insert") {
+                let name: String = child.args.length > 0 ? child.args : "body";
+                if (!self.inserts.contains(name)) { self.inserts.push(name.clone()); }
+            }
+            self.findInserts(child);
+        }
+    }
+}
+
+/** What the code of one template is written with. */
+class Writer {
+    let code: StringBuilder = {};
+    let counter: int32 = 0;
+    let prefix: String;                     // the module of the output folder: "templates"
+    let file: String;
+    let template: Template;
+
+    /** ", a, b": the parameters of the template that a fragment uses. */
+    function fragmentArgs(f: Node, typed: bool): String {
+        let b: StringBuilder = {};
+        for (p in self.template.params) {
+            if (uses(f, p.name)) { b.add(typed ? ", ${p.name}: ${p.type}" : ", ${p.name}"); }
+        }
+        return b.toString();
+    }
+
+    function line(indent: int32, text: String): void {
+        for (i in 0..indent) { self.code.add("    "); }
+        self.code.add(text);
+        self.code.add("\n");
+    }
+
+    /** The Larimar of the children of node, writing into the StringBuilder `out`. */
+    function nodes(node: Node, out: String, indent: int32, all: Template[], inFor: bool): void throws TemplateError {
+        for (child in node.children) { self.one(child, out, indent, all, inFor); }
+    }
+
+    function one(n: Node, out: String, indent: int32, all: Template[], inFor: bool): void throws TemplateError {
+        let k: String = n.kind;
+        if (k == "text") {
+            self.line(indent, "${out}.add(\"${literal(n.text)}\");");
+        } else if (k == "expr") {
+            self.line(indent, "// ${self.file}:${n.line}");
+            if (n.raw) {
+                self.line(indent, "${out}.add(\"\${${n.text}}\");");
+            } else {
+                self.line(indent, "${out}.add(escapeHtml(\"\${${n.text}}\"));");
+            }
+        } else if (k == "if") {
+            self.line(indent, "// ${self.file}:${n.line}");
+            self.line(indent, "if (${n.args}) {");
+            for (child in n.children) {
+                if (child.kind == "else") {
+                    let rest: String = child.args;
+                    if (rest.startsWith("if ")) {
+                        self.line(indent, "} else if (${rest.substring(3).trim()}) {");
+                    } else {
+                        self.line(indent, "} else {");
+                    }
+                } else {
+                    self.one(child, out, indent + 1, all, inFor);
+                }
+            }
+            self.line(indent, "}");
+        } else if (k == "for") {
+            self.line(indent, "// ${self.file}:${n.line}");
+            self.line(indent, "for (${n.args}) {");
+            self.nodes(n, out, indent + 1, all, true);
+            self.line(indent, "}");
+        } else if (k == "fragment") {
+            if (inFor) { throw TemplateError.At(self.file.clone(), n.line, "a {#fragment} cannot be inside a {#for}"); }
+            let id: String = fragmentId(n.args);
+            if (!isName(id)) { throw TemplateError.At(self.file.clone(), n.line, "a fragment needs a name: {#fragment id=list}"); }
+            if (!n.args.contains("rendered=false")) {
+                self.line(indent, "${id}(${out}${self.fragmentArgs(n, false)});");
+            }
+        } else if (k == "include") {
+            self.include(n, out, indent, all, inFor);
+        } else if (k == "insert") {
+            let name: String = n.args.length > 0 ? n.args : "body";
+            self.line(indent, "if (insert_${name} != null) {");
+            self.line(indent + 1, "${out}.add(insert_${name}!);");
+            if (n.children.length > 0) {
+                self.line(indent, "} else {");
+                self.nodes(n, out, indent + 1, all, inFor);
+            }
+            self.line(indent, "}");
+        } else {
+            throw TemplateError.At(self.file.clone(), n.line, "{#${k}} is not a tag here (if, for, fragment, include, insert)");
+        }
+    }
+
+    /** The functions of the fragments under node: each one alone, with the parameters it uses. */
+    function fragments(node: Node, all: Template[]): void throws TemplateError {
+        for (f in node.children) {
+            if (f.kind != "fragment") {
+                self.fragments(f, all);
+                continue;
+            }
+            let id: String = fragmentId(f.args);
+            let fs: String = self.fragmentArgs(f, true);
+            let fc: String = self.fragmentArgs(f, false);
+            self.line(0, "");
+            self.line(0, "/** The fragment ${id} of ${self.file}, written in out. */");
+            self.line(0, "public function ${id}(prismaOut: StringBuilder${fs}): void {");
+            self.nodes(f, "prismaOut", 1, all, false);
+            self.line(0, "}");
+            self.line(0, "");
+            self.line(0, "/** The fragment ${id} of ${self.file}, as text. */");
+            self.line(0, "public function ${id}Page(${fs.length > 0 ? fs.substring(2) : ""}): String {");
+            self.line(1, "let prismaOut: StringBuilder = {};");
+            self.line(1, "${id}(prismaOut${fc});");
+            self.line(1, "return prismaOut.toString().clone();");
+            self.line(0, "}");
+            self.fragments(f, all);
+        }
+    }
+
+    /** {#include base} ... {/include}: its sections, then base's render with them. */
+    function include(n: Node, out: String, indent: int32, all: Template[], inFor: bool): void throws TemplateError {
+        let target: String = n.args.trim();
+        let base: Template? = null;
+        for (t in all) {
+            if (t.name == target) { base = t; }
+        }
+        if (base == null) { throw TemplateError.At(self.file.clone(), n.line, "no template '${target}' to include"); }
+        if (base!.params.length > 0) {
+            throw TemplateError.At(self.file.clone(), n.line, "'${target}' has parameters: an included template has only {#insert}s");
+        }
+        self.counter += 1;
+        let tag: String = "${self.counter}";
+        self.line(indent, "{");
+        // the sections: {#title}...{/title}; the rest is the body
+        let given: String[*] = [];
+        for (child in n.children) {
+            if (child.kind != "text" && child.kind != "expr" && child.kind != "if" && child.kind != "for"
+                && child.kind != "fragment" && child.kind != "include" && child.kind != "insert") {
+                if (!base!.inserts.contains(child.kind)) {
+                    throw TemplateError.At(self.file.clone(), child.line, "'${target}' has no {#insert ${child.kind}}");
+                }
+                let v: String = "section${tag}_${child.kind}";
+                self.line(indent + 1, "let ${v}: StringBuilder = {};");
+                self.nodes(child, v, indent + 1, all, inFor);
+                given.push(child.kind.clone());
+            }
+        }
+        let body: String = "section${tag}_body";
+        self.line(indent + 1, "let ${body}: StringBuilder = {};");
+        for (child in n.children) {
+            let isSection: bool = child.kind != "text" && child.kind != "expr" && child.kind != "if" && child.kind != "for"
+                && child.kind != "fragment" && child.kind != "include" && child.kind != "insert";
+            if (!isSection) { self.one(child, body, indent + 1, all, inFor); }
+        }
+        let args: StringBuilder = {};
+        for (name in base!.inserts) {
+            if (name == "body") {
+                args.add(", ${body}.toString()");
+            } else if (given.contains(name)) {
+                args.add(", section${tag}_${name}.toString()");
+            } else {
+                args.add(", null");
+            }
+        }
+        self.line(indent + 1, "${moduleAlias(target)}.render(${out}${args.toString()});");
+        self.line(indent, "}");
+    }
+}
+
+/** Turns every template of the folder `input` into a module in `output`. */
+function generate(input: String, output: String): int32 throws TemplateError {
+    let files: String[*] = [];
+    try {
+        collect(input, "", files);
+    } catch (IoError e) {
+        throw TemplateError.At(input.clone(), 0, Files.message(e).clone());
+    }
+    let all: Template[*] = [];
+    for (rel in files) {
+        let dot: int32 = lastIndexOf(rel, '.');
+        let name: String = dot > 0 ? rel.substring(0, dot) : rel;
+        for (part in name.split("/")) {
+            if (!isName(part)) {
+                throw TemplateError.At(Path.join(input, rel).clone(), 1, "'${part}' cannot be a module: letters, digits and _ only");
+            }
+        }
+        let path: String = Path.join(input, rel);
+        try {
+            all.push(Template { file: path.clone(), name: name.clone(), source: Files.readString(path) });
+        } catch (IoError e) {
+            throw TemplateError.At(path.clone(), 0, Files.message(e).clone());
+        }
+    }
+    for (t in all) {
+        t.lex();
+        t.parse();
+        t.findInserts(t.root);
+    }
+    let prefix: String = modulePrefix(output);
+    for (t in all) {
+        let target: String = "${output}/${t.name}.lar";
+        let code: String = larimarOf(t, all, prefix);
+        try {
+            Files.createDirectories(Path.parent(target));
+            Files.writeString(target, code);
+        } catch (IoError e) {
+            throw TemplateError.At(target.clone(), 0, Files.message(e).clone());
+        }
+    }
+    return all.length;
+}
+
+/** The Larimar module of a template. */
+function larimarOf(t: Template, all: Template[], prefix: String): String throws TemplateError {
+    let w: Writer = { prefix: prefix, file: t.file, template: t };
+    let head: StringBuilder = {};
+    head.add("// Generated from ${t.file} by Prisma's templates tool: do not edit it, edit the template.\n\n");
+    head.add("import prisma { escapeHtml };\n");
+    let imported: String[*] = [];
+    for (p in t.params) {
+        if (p.module.length > 0) {
+            let line: String = "import ${p.module} { ${p.simple} };\n";
+            if (!imported.contains(line)) {
+                head.add(line);
+                imported.push(line.clone());
+            }
+        }
+    }
+    let included: String[*] = [];
+    collectIncludes(t.root, included);
+    for (name in included) { head.add("import ${prefix}.${name.replace("/", ".")} as ${moduleAlias(name)};\n"); }
+    head.add("\n");
+
+    let params: StringBuilder = {};
+    let names: StringBuilder = {};
+    for (p in t.params) {
+        params.add(", ${p.name}: ${p.type}");
+        names.add(", ${p.name}");
+    }
+    for (name in t.inserts) {
+        params.add(", insert_${name}: String?");
+        names.add(", insert_${name}");
+    }
+    let sig: String = params.toString();
+    let call: String = names.toString();
+    w.line(0, "/** ${t.file}, written in out. */");
+    w.line(0, "public function render(prismaOut: StringBuilder${sig}): void {");
+    w.nodes(t.root, "prismaOut", 1, all, false);
+    w.line(0, "}");
+    w.line(0, "");
+    w.line(0, "/** ${t.file}, as text. */");
+    w.line(0, "public function page(${sig.length > 0 ? sig.substring(2) : ""}): String {");
+    w.line(1, "let prismaOut: StringBuilder = {};");
+    w.line(1, "render(prismaOut${call});");
+    w.line(1, "return prismaOut.toString().clone();");
+    w.line(0, "}");
+    w.fragments(t.root, all);
+    return "${head.toString()}${w.code.toString()}";
+}
+
+/** The templates of a folder and its folders, as paths relative to it. */
+function collect(root: String, rel: String, into: String[*]): void throws IoError {
+    let dir: String = rel.length > 0 ? Path.join(root, rel) : root;
+    let names: String[*] = Files.list(dir);
+    names.sort();
+    for (name in names) {
+        if (name.startsWith(".")) { continue; }
+        let r: String = rel.length > 0 ? "${rel}/${name}" : name;
+        if (Files.isDirectory(Path.join(root, r))) {
+            collect(root, r, into);
+        } else {
+            into.push(r.clone());
+        }
+    }
+}
+
+function collectIncludes(node: Node, into: String[*]): void {
+    for (child in node.children) {
+        if (child.kind == "include") {
+            let name: String = child.args.trim();
+            if (!into.contains(name)) { into.push(name.clone()); }
+        }
+        collectIncludes(child, into);
+    }
+}
+
+/** Whether the expressions and tags of node use the name (as a whole word). */
+function uses(node: Node, name: String): bool {
+    if (hasWord(node.text, name) || hasWord(node.args, name)) { return true; }
+    for (child in node.children) {
+        if (uses(child, name)) { return true; }
+    }
+    return false;
+}
+
+function hasWord(text: String, word: String): bool {
+    let at: int32? = text.indexOf(word);
+    while (at != null) {
+        let before: bool = at! == 0 || !isWordByte(text[at! - 1]);
+        let end: int32 = at! + word.length;
+        let after: bool = end >= text.length || !isWordByte(text[end]);
+        if (before && after && (at! == 0 || text[at! - 1] != '.')) { return true; }
+        at = text.indexOf(word, at! + 1);
+    }
+    return false;
+}
+
+/** "id=list rendered=false" -> "list". */
+function fragmentId(args: String): String {
+    for (part in args.split(" ")) {
+        if (part.startsWith("id=")) { return part.substring(3).clone(); }
+    }
+    return args.trim().clone();
+}
+
+/** The module of an output folder: "src/templates" -> "templates". */
+function modulePrefix(output: String): String {
+    let o: String = output.replace("\\", "/");
+    if (o.startsWith("./")) { o = o.substring(2); }
+    if (o.endsWith("/")) { o = o.substring(0, o.length - 1); }
+    let at: int32? = o.indexOf("src/");
+    let rest: String = at != null ? o.substring(at! + 4) : o;
+    return rest.replace("/", ".");
+}
+
+/** The name an included template is imported as: "layouts/base" -> Template_layouts_base. */
+function moduleAlias(name: String): String { return "Template_${name.replace("/", "_")}"; }
+
+/** A text as the inside of a Larimar string literal. */
+function literal(text: String): String {
+    let b: StringBuilder = {};
+    for (c in text) {
+        if (c == '\\') { b.add("\\\\"); }
+        else if (c == '"') { b.add("\\\""); }
+        else if (c == '\n') { b.add("\\n"); }
+        else if (c == '\r') { b.add("\\r"); }
+        else if (c == '\t') { b.add("\\t"); }
+        else if (c == '$') { b.add("\\$"); }
+        else { b.add(stringOf([c])); }
+    }
+    return b.toString();
+}
+
+/** Where the '}' that closes the '{' at `from` is, past strings and inner braces; -1 if none. */
+function matchingBrace(s: String, from: int32): int32 {
+    let depth: int32 = 0;
+    let i: int32 = from;
+    while (i < s.length) {
+        let c: byte = s[i];
+        if (c == '"' || c == '\'') {
+            let quote: byte = c;
+            i += 1;
+            while (i < s.length && s[i] != quote) {
+                if (s[i] == '\\') { i += 1; }
+                i += 1;
+            }
+        } else if (c == '{') {
+            depth += 1;
+        } else if (c == '}') {
+            depth -= 1;
+            if (depth == 0) { return i; }
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+/** Where the line of `at` starts, if only spaces come before `at` in it; -1 otherwise. */
+function lineStart(s: String, at: int32): int32 {
+    let i: int32 = at - 1;
+    while (i >= 0 && s[i] != '\n') {
+        if (s[i] != ' ' && s[i] != '\t') { return -1; }
+        i -= 1;
+    }
+    return i + 1;
+}
+
+/** Where the line that goes on at `from` ends (its '\n', or the end), if only spaces come; -1 otherwise. */
+function lineEnd(s: String, from: int32): int32 {
+    let i: int32 = from;
+    while (i < s.length && s[i] != '\n') {
+        if (s[i] != ' ' && s[i] != '\t' && s[i] != '\r') { return -1; }
+        i += 1;
+    }
+    return i;
+}
+
+function newlines(s: String, from: int32, to: int32): int32 {
+    let n: int32 = 0;
+    for (i in from..to) {
+        if (s[i] == '\n') { n += 1; }
+    }
+    return n;
+}
+
+/** "{a: 1}" (an object of JavaScript): a name followed by ':' is not an expression. */
+function objectKey(s: String, from: int32): bool {
+    let i: int32 = from;
+    if (!isWordByte(s[i])) { return false; }
+    while (i < s.length && isWordByte(s[i])) { i += 1; }
+    while (i < s.length && s[i] == ' ') { i += 1; }
+    return i < s.length && s[i] == ':';
+}
+
+/** '{' starts a tag when a name, '#', '/', '@', '!' or '|' follows; "{ " and "{\n" (CSS, JS) are text. */
+function isTagStart(c: byte): bool {
+    return isWordByte(c) || c == '#' || c == '/' || c == '@' || c == '!' || c == '|';
+}
+
+function isWordByte(c: byte): bool {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+function isName(s: String): bool {
+    if (s.length == 0 || (s[0] >= '0' && s[0] <= '9')) { return false; }
+    for (c in s) {
+        if (!isWordByte(c)) { return false; }
+    }
+    return true;
+}
+
+function lastSpace(s: String): int32 { return lastIndexOf(s, ' '); }
+
+function lastIndexOf(s: String, c: byte): int32 {
+    let at: int32 = -1;
+    for (i, b in s) {
+        if (b == c) { at = i; }
+    }
+    return at;
+}
+
+function main(args: String[]): int32 {
+    let input: String = args.length > 0 ? args[0] : "templates";
+    let output: String = args.length > 1 ? args[1] : "src/templates";
+    try {
+        let n: int32 = generate(input, output);
+        println("templates: ${n} from ${input} into ${output}");
+    } catch (TemplateError e) {
+        switch (e) {
+            case At { file, line, why } -> println("${file}:${line}: ${why}");
+        }
+        return 1;
+    }
+    return 0;
+}

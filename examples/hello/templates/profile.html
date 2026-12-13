@@ -1,0 +1,19 @@
+{@models.User user}
+{@models.Post[] posts}
+{! a page with its list of posts !}
+{#include base}
+  {#title}Perfil de {user.name}{/title}
+  <h1>Hola, {user.name}</h1>
+  <p>{user.bio.raw}</p>
+  {#fragment id=postList}
+  <ul id="posts">
+    {#for p in posts}
+    <li>{p.title}{#if p.likes > 10} 🔥{#else if p.likes == 0} (nuevo){/if}</li>
+    {/for}
+  </ul>
+  {/fragment}
+  {#if posts.length == 0}
+  <p>Sin posts</p>
+  {/if}
+  <script>let x = {a: 1};</script>
+{/include}
