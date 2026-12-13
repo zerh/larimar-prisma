@@ -10,7 +10,7 @@ Este manual también está [en inglés](manual.md).
 
 ### Qué hace falta
 
-[Larimar](https://zerh.github.io/larimar/) 2.1.1 o posterior, y el repositorio de Prisma:
+[Larimar](https://zerh.github.io/larimar/) 2.2.0 o posterior, y el repositorio de Prisma:
 
 ```sh
 git clone https://github.com/zerh/larimar-prisma
@@ -90,6 +90,7 @@ escuchar. Sus campos:
 | `tls` | `null` | un `OpenSslProvider`: entonces es https |
 | `stop` | `null` | un `StopSignal`: `start` vuelve después de su `stop()` |
 | `maxBody` | 1 MB | el cuerpo más grande de una petición; uno mayor se responde con 413 |
+| `maxQueue` | 1024 | conexiones con una petición esperando un hilo libre; las que sobran se cierran |
 | `secret` | `""` | la clave que firma las sesiones (capítulo 8) |
 | `sessionMaxAge` | 7 días | cuánto dura una sesión, en segundos |
 | `routes` | | agrega las rutas |

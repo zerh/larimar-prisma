@@ -48,6 +48,11 @@ public class Prisma {
     /** The largest body of a request, in bytes (1 MB); a bigger one is answered 413. */
     let maxBody: int64 = 1024 * 1024;
     /**
+     * Connections with a request waiting for a free thread (1024); more are closed at once. With keep-alive,
+     * every open connection that sends counts, so it is larger than TcpServer's 100.
+     */
+    let maxQueue: int32 = 1024;
+    /**
      * The key that signs the session cookies (HMAC-SHA256): a long random text, from the environment or a
      * file, never in the code. With "" it makes one at start, and the sessions end when the server restarts.
      */
@@ -88,6 +93,7 @@ public function start(app: Prisma in default): void throws NetError {
         tls: app.tls,
         stop: app.stop,
         keepAlive: true,
+        maxQueue: app.maxQueue,
         handler: () -> Server { setup: setup, maxBody: maxBody }
     };
     server.run();
