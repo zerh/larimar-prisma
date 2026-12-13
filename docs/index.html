@@ -125,7 +125,9 @@
       <div class="example">
         <div class="pane">
           <p class="pane-name">src/main.lar</p>
-<pre><span class="k">class</span> <span class="t">Users</span> <span class="k">implements</span> <span class="t">Controller</span> {
+<pre><span class="k">import</span> templates.user_list <span class="k">as</span> <span class="t">UserList</span>;
+
+<span class="k">class</span> <span class="t">Users</span> <span class="k">implements</span> <span class="t">Controller</span> {
     <span class="k">override function</span> routes(r: <span class="t">Router</span> <span class="k">in self</span>): <span class="k">void</span> {
         r.get(<span class="s">"/"</span>, <span class="k">self</span>::list);
         r.get(<span class="s">"/:id"</span>, <span class="k">self</span>::show);
@@ -147,7 +149,7 @@ prisma.start({
 });</pre>
         </div>
         <div class="pane">
-          <p class="pane-name">templates/users.html</p>
+          <p class="pane-name">templates/user_list.html</p>
 <pre><span class="t">{@models.User[] users}</span>
 <span class="t">{#include base}</span>
   &lt;ul&gt;
