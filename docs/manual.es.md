@@ -10,7 +10,7 @@ Este manual también está [en inglés](manual.md).
 
 ### Qué hace falta
 
-[Larimar](https://zerh.github.io/larimar/) 2.2.1 o posterior, y el repositorio de Prisma:
+[Larimar](https://zerh.github.io/larimar/) 2.3.0 o posterior, y el repositorio de Prisma:
 
 ```sh
 git clone https://github.com/zerh/larimar-prisma
@@ -288,8 +288,11 @@ r.get("/report", (ctx: Context) -> {
 });
 ```
 
-Un panic (un índice fuera de rango, `!` sobre null) termina el programa, como en cualquier programa
-Larimar: corre el servidor bajo algo que lo vuelva a arrancar (capítulo 11).
+Un panic (un índice fuera de rango, `!` sobre null) en un handler termina esa petición, no el servidor:
+Prisma la responde con un 500, el mensaje del panic va a la salida de errores, lo que la petición creó en
+su propia memoria se libera, y el servidor sigue con las demás. Un panic sigue siendo un error que hay que
+corregir: mira la salida de errores. (Con tcc, un panic sigue terminando el programa: córrelo bajo algo que
+lo vuelva a arrancar, capítulo 11.)
 
 ## 7. Formularios, archivos subidos y cookies
 
@@ -560,7 +563,9 @@ hilo.
 
 ### Correrlo como servicio
 
-Un panic termina el programa, así que córrelo bajo algo que lo vuelva a arrancar. Con systemd:
+Un panic en un handler termina solo su petición, pero cualquier cosa puede detener un programa (la
+máquina se reinicia, un panic fuera de un handler): córrelo bajo algo que lo vuelva a arrancar. Con
+systemd:
 
 ```ini
 [Service]

@@ -2,7 +2,7 @@
 
 **Site and manual:** https://zerh.github.io/larimar-prisma/ ([manual](https://zerh.github.io/larimar-prisma/manual.html))
 
-A small web framework for [Larimar](https://github.com/zerh/larimar) (2.2.1 or later), in the style of Javalin: routes with
+A small web framework for [Larimar](https://github.com/zerh/larimar) (2.3.0 or later), in the style of Javalin: routes with
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,
 keep-alive and optional TLS.
 
@@ -193,8 +193,8 @@ r.get("/report", (ctx: Context) -> {
 });
 ```
 
-A panic (an index out of range, `!` on null) ends the program, as in any Larimar program: run the server
-under something that starts it again (systemd, Docker, a supervisor).
+A panic (an index out of range, `!` on null) in a handler ends that request with a 500, not the server;
+its message goes to the error output.
 
 ### Forms and uploads
 

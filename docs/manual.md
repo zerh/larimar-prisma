@@ -10,7 +10,7 @@ This manual is also [in Spanish](manual.es.md).
 
 ### What you need
 
-[Larimar](https://zerh.github.io/larimar/) 2.2.1 or later, and the repository of Prisma:
+[Larimar](https://zerh.github.io/larimar/) 2.3.0 or later, and the repository of Prisma:
 
 ```sh
 git clone https://github.com/zerh/larimar-prisma
@@ -288,8 +288,11 @@ r.get("/report", (ctx: Context) -> {
 });
 ```
 
-A panic (an index out of range, `!` on null) ends the program, as in any Larimar program: run the server
-under something that starts it again (chapter 11).
+A panic (an index out of range, `!` on null) in a handler ends that request, not the server: Prisma
+answers it with a 500, the message of the panic goes to the error output, what the request made in its
+own memory is freed, and the server goes on with the others. A panic is still a mistake to fix: look at the
+error output. (With tcc, a panic still ends the program: run it under something that starts it again,
+chapter 11.)
 
 ## 7. Forms, uploads and cookies
 
@@ -556,7 +559,8 @@ way: it does TLS, and Prisma gets plain HTTP, whose idle connections wait withou
 
 ### Running it as a service
 
-A panic ends the program, so run it under something that starts it again. With systemd:
+A panic in a handler ends only its request, but anything can stop a program (the machine restarts, a
+panic outside a handler): run it under something that starts it again. With systemd:
 
 ```ini
 [Service]

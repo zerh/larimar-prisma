@@ -16,7 +16,7 @@
 // synchronized objects created in the default memory. Each request has its own memory, freed when its
 // answer has been written.
 
-import std.net { TcpServer, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError };
+import std.net { TcpServer, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError, guarded };
 import std.io { IoError, buffer };
 import std.encoding.json as Json;
 import std.encoding.json { JsonError };
@@ -819,8 +819,13 @@ class Server implements TcpHandler {
             }
             return false;
         }
-        self.router.handle(ctx);
-        ctx.saveSession();
+        let router: Router = self.router;
+        if (guarded(() -> { router.handle(ctx); ctx.saveSession(); })) {
+            // a panic in a handler (its message is in the error output): this request gets a 500, the server goes on
+            client.writeText("HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 21\r\nConnection: close\r\n\r\nInternal Server Error");
+            client.flush();
+            return false;
+        }
         let keep: bool = ctx.head.keepAlive;
         write(client, ctx, keep);
         return keep;
