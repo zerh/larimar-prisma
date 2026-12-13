@@ -2,7 +2,7 @@
 
 **Site and manual:** https://zerh.github.io/larimar-prisma/ ([manual](https://zerh.github.io/larimar-prisma/manual.html))
 
-A small web framework for [Larimar](https://github.com/zerh/larimar) (2.2.0 or later), in the style of Javalin: routes with
+A small web framework for [Larimar](https://github.com/zerh/larimar) (2.2.1 or later), in the style of Javalin: routes with
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,
 keep-alive and optional TLS.
 
@@ -338,7 +338,7 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
 ## Reference
 
 - **`prisma.start({ ... })`** listens and serves until its `stop` (a `StopSignal`) says stop. Its fields:
-  `host` (`"127.0.0.1"`), `port` (8080), `threads` (16), `stackSize` (64 KB per thread, enough with TLS),
+  `host` (`"127.0.0.1"`), `port` (8080), `threads` (8), `stackSize` (64 KB per thread, enough with TLS),
   `tls` (an `OpenSslProvider`), `stop`, `maxBody` (1 MB), `secret` (signs the sessions), `sessionMaxAge`
   (7 days) and `routes`.
 - **Each thread builds its own `Router`**: `routes` is called once in each thread. The handlers and

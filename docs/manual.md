@@ -10,7 +10,7 @@ This manual is also [in Spanish](manual.es.md).
 
 ### What you need
 
-[Larimar](https://zerh.github.io/larimar/) 2.2.0 or later, and the repository of Prisma:
+[Larimar](https://zerh.github.io/larimar/) 2.2.1 or later, and the repository of Prisma:
 
 ```sh
 git clone https://github.com/zerh/larimar-prisma
@@ -85,7 +85,7 @@ listen. Its fields:
 |---|---|---|
 | `host` | `"127.0.0.1"` | where it listens; `"0.0.0.0"` for every interface |
 | `port` | `8080` | |
-| `threads` | `16` | requests served at the same time |
+| `threads` | `8` | requests served at the same time; more when the handlers wait (a database, another server) |
 | `stackSize` | 64 KB | the stack of each thread; 0 is the size of the system |
 | `tls` | `null` | an `OpenSslProvider`: then it is https |
 | `stop` | `null` | a `StopSignal`: `start` returns after its `stop()` |

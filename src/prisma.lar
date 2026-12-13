@@ -37,8 +37,11 @@ let SESSION_COOKIE: String = "prisma_session";
 public class Prisma {
     let host: String = "127.0.0.1";
     let port: int32 = 8080;
-    /** Requests served at the same time. */
-    let threads: int32 = 16;
+    /**
+     * Requests served at the same time (8). Fewer threads switch less; handlers that wait (a database, a
+     * file, another server) want more.
+     */
+    let threads: int32 = 8;
     /** The stack of each thread in bytes (64 KB, enough with TLS); 0 is the size of the system. */
     let stackSize: int64 = 64 * 1024;
     /** With a certificate it is https: an OpenSslProvider in the default memory, after open(certificate, key). */
