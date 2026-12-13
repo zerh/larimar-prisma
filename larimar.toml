@@ -1,6 +1,8 @@
 [project]
-name = "larimar-prisma"
-main = "src/main.lar"
+name = "prisma"
+main = "src/prisma.lar"
+
+# A program uses it by its folder: [dependencies] prisma = "../prisma", then import prisma.
 
 [c]
 flags = ["-O2"]

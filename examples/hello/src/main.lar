@@ -1,0 +1,40 @@
+// A Prisma server: routes with lambdas, and a Controller whose methods are its routes.
+import prisma;
+import prisma { Router, Context, Controller };
+import std.net { NetError };
+import std.net as Net;
+
+/** The routes of /users: each one is a method of the class. */
+class Users implements Controller {
+    override function routes(r: Router in self): void {
+        r.get("/users", self::list);
+        r.get("/users/:id", self::show);
+        r.post("/users", self::create);
+    }
+
+    function list(ctx: Context): void { ctx.json({ count: 2, first: "ana" }); }
+
+    function show(ctx: Context): void { ctx.json({ id: ctx.param("id"), full: ctx.query("full") ?? "no" }); }
+
+    function create(ctx: Context): void {
+        ctx.status(201);
+        ctx.text("created: ${ctx.bodyText()}");
+    }
+}
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.get("/", (ctx: Context) -> { ctx.html("<h1>Hola desde Prisma</h1>"); });
+                r.get("/old", (ctx: Context) -> { ctx.redirect("/"); });
+                r.controller(Users {});
+            }
+        });
+    } catch (NetError e) {
+        println("prisma: ${Net.message(e)}");
+        return 1;
+    }
+    return 0;
+}

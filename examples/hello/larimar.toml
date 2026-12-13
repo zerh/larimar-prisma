@@ -1,0 +1,6 @@
+[project]
+name = "hello"
+main = "src/main.lar"
+
+[dependencies]
+prisma = "../.."

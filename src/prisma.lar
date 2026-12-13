@@ -1,0 +1,413 @@
+// prisma: a small web framework over std.net's TcpServer, in the style of Javalin.
+//
+//   import prisma { Prisma, Router, Context, Controller };
+//
+//   prisma.start({
+//       port: 8080,
+//       routes: (r: Router) -> {
+//           r.get("/", (ctx: Context) -> { ctx.text("Hola"); });
+//           r.get("/users/:id", (ctx: Context) -> { ctx.json({ id: ctx.param("id") }); });
+//           r.controller(Users {});                     // a class that implements Controller
+//       }
+//   });
+//
+// Each thread of the server builds its own Router with `routes` (it is called once in each), so the
+// handlers and controllers of a thread are its own and need no lock; what the threads share goes in
+// synchronized objects created in the default memory. Each request has its own memory, freed when its
+// answer has been written.
+
+import std.net { TcpServer, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError };
+import std.io { IoError, buffer };
+import std.encoding.json as Json;
+import std.encoding.json { JsonError };
+import std.encoding.url as Url;
+import prisma.http { Head, Header, HttpProblem, headEnd, lineEnd, chunkSize, reason };
+
+/** The longest head (request line and headers) a request may have: 16 KB. */
+let MAX_HEAD: int32 = 16 * 1024;
+
+/** A web server: where it listens, its limits, and the routes of each of its threads. */
+public class Prisma {
+    let host: String = "127.0.0.1";
+    let port: int32 = 8080;
+    /** Requests served at the same time. */
+    let threads: int32 = 16;
+    /** The stack of each thread in bytes (64 KB, enough with TLS); 0 is the size of the system. */
+    let stackSize: int64 = 64 * 1024;
+    /** With a certificate it is https: OpenSslProvider.load("fullchain.pem", "privkey.pem"). */
+    let tls: OpenSslProvider? = null;
+    /** Stops the server (also Ctrl+C and SIGTERM, after os.catchTermination()). */
+    let stop: StopSignal? = null;
+    /** The largest body of a request, in bytes (1 MB); a bigger one is answered 413. */
+    let maxBody: int64 = 1024 * 1024;
+    /** Adds the routes: called once in each thread, with that thread's Router. */
+    let routes: (Router) -> void thread safe;
+}
+
+/** What every thread reads: the routes of the server (in the default memory). */
+synchronized class Setup {
+    let routes: (Router) -> void thread safe;
+}
+
+/**
+ * Listens and serves until its StopSignal says stop. Throws when it cannot listen. The Prisma lives for the
+ * whole program: prisma.start({ ... }) creates it there.
+ */
+public function start(app: Prisma in default): void throws NetError {
+    let setup: Setup in default = { routes: app.routes };
+    let maxBody: int64 = app.maxBody;
+    let server: TcpServer = {
+        host: app.host,
+        port: app.port,
+        threads: app.threads,
+        stackSize: app.stackSize,
+        tls: app.tls,
+        stop: app.stop,
+        keepAlive: true,
+        handler: () -> Server { setup: setup, maxBody: maxBody }
+    };
+    server.run();
+}
+
+/** A class whose methods answer requests: routes() adds them, as references (self::list). */
+public interface Controller {
+    function routes(router: Router in self): void;
+}
+
+/** A route: a method, a path ("/users/:id", "/files/*") and what answers it. */
+class Route {
+    let method: String;
+    let path: String;
+    let parts: String[*] = [];
+    let handler: (Context) -> void;
+
+    function split(): void { self.parts = self.path.split("/"); }
+}
+
+/** The routes of one thread. */
+public class Router {
+    let routes: Route[*] = [];
+
+    function get(path: String, handler: (Context) -> void in self): void { self.add("GET", path, handler); }
+    function post(path: String, handler: (Context) -> void in self): void { self.add("POST", path, handler); }
+    function put(path: String, handler: (Context) -> void in self): void { self.add("PUT", path, handler); }
+    function patch(path: String, handler: (Context) -> void in self): void { self.add("PATCH", path, handler); }
+    function delete(path: String, handler: (Context) -> void in self): void { self.add("DELETE", path, handler); }
+
+    /** The routes of a Controller. */
+    function controller(c: Controller in self): void { c.routes(self); }
+
+    /** A route for any method. */
+    function add(method: String, path: String, handler: (Context) -> void in self): void {
+        self.routes.push(Route { method: method.clone(), path: path.clone(), handler: handler });
+        self.routes[self.routes.length - 1].split();
+    }
+
+    /**
+     * Answers ctx with the route of its method and path: 404 when no path matches, 405 when one matches
+     * with another method. HEAD is answered by the GET route (without the body).
+     */
+    function dispatch(ctx: Context): void {
+        let segments: String[*] = ctx.head.path.split("/");
+        let method: String = ctx.head.method == "HEAD" ? "GET" : ctx.head.method;
+        let other: bool = false;
+        for (route in self.routes) {
+            if (!matches(route.parts, segments)) { continue; }
+            if (route.method != method) {
+                other = true;
+                continue;
+            }
+            ctx.params.clear();
+            for (i, part in route.parts) {
+                if (part.startsWith(":")) {
+                    let value: String = Url.decode(segments[i]) ?? segments[i];
+                    ctx.params[part.substring(1).clone()] = value.clone();
+                }
+            }
+            route.handler(ctx);
+            return;
+        }
+        ctx.status(other ? 405 : 404);
+        ctx.text(other ? "Method Not Allowed" : "Not Found");
+    }
+}
+
+/** Whether a route's parts match the segments of a path: ":name" takes one, a last "*" takes the rest. */
+function matches(parts: String[], segments: String[]): bool {
+    let n: int32 = parts.length;
+    let rest: bool = n > 0 && parts[n - 1] == "*";
+    if (rest ? segments.length < n - 1 : segments.length != n) { return false; }
+    for (i, part in parts) {
+        if (rest && i == n - 1) { return true; }
+        if (part.startsWith(":")) {
+            if (segments[i].length == 0) { return false; }
+            continue;
+        }
+        if (part != segments[i]) { return false; }
+    }
+    return true;
+}
+
+/** A request and its answer: what the handlers get. The answer is written when the handler returns. */
+public class Context {
+    let head: Head;
+    /** The body of the request (bytes). */
+    let body: byte[*] = [];
+    /** The path's parameters: for "/users/:id", "id". */
+    let params: String[String] = {};
+    let code: int32 = 200;
+    let headers: Header[*] = [];
+    let contentType: String = "text/plain; charset=utf-8";
+    let output: String = "";
+
+    /** "GET", "POST"... */
+    function method(): String { return self.head.method; }
+
+    /** The path asked for, without the query: "/users/7". */
+    function path(): String { return self.head.path; }
+
+    /** A parameter of the path ("/users/:id": param("id")), decoded; "" if the route has none. */
+    function param(name: String): String { return self.params[name] ?? ""; }
+
+    /** A parameter of the query ("?page=2": query("page")), decoded; null if there is none. */
+    function query(name: String): String? {
+        let q: Table = Url.parseQuery(self.head.query);
+        for (key, value in q.fields) {
+            if (key == name && value is String s) { return s.clone(); }
+        }
+        return null;
+    }
+
+    /** A header of the request (the name ignoring case), or null. */
+    function header(name: String): String? { return self.head.header(name); }
+
+    /** The body of the request as text. */
+    function bodyText(): String { return stringOf(self.body); }
+
+    /** The body of the request parsed as JSON. */
+    function bodyJson(): Table throws JsonError { return Json.parse(stringOf(self.body)); }
+
+    /** The status of the answer (200 unless it says another). */
+    function status(code: int32): void { self.code = code; }
+
+    /** A header of the answer. A \r or \n in it is removed (it could add headers). */
+    function setHeader(name: String, value: String): void {
+        self.headers.push(Header { name: clean(name).clone(), value: clean(value).clone() });
+    }
+
+    /** Answers with text. */
+    function text(s: String): void {
+        self.contentType = "text/plain; charset=utf-8";
+        self.output = s.clone();
+    }
+
+    /** Answers with HTML. */
+    function html(s: String): void {
+        self.contentType = "text/html; charset=utf-8";
+        self.output = s.clone();
+    }
+
+    /** Answers with JSON. */
+    function json(t: Table): void {
+        self.contentType = "application/json";
+        self.output = Json.stringify(t);
+    }
+
+    /** Sends the client to another URL (302 unless a status was set before). */
+    function redirect(url: String): void {
+        if (self.code < 300 || self.code > 399) { self.code = 302; }
+        self.setHeader("Location", url);
+    }
+}
+
+/** A text without \r and \n. */
+function clean(s: String): String {
+    if (!s.contains("\r") && !s.contains("\n")) { return s.clone(); }
+    let b: StringBuilder = {};
+    for (c in s) {
+        if (c != '\r' && c != '\n') { b.add(stringOf([c])); }
+    }
+    return b.toString();
+}
+
+/** What serves the connections of one thread: its Router, built the first time. */
+class Server implements TcpHandler {
+    let setup: Setup;
+    let maxBody: int64;
+    let router: Router = {};
+    let ready: bool = false;
+
+    override function handle(client: Connection): void {
+        if (!self.ready) {
+            self.setup.routes(self.router);
+            self.ready = true;
+        }
+        try {
+            self.serve(client);
+        } catch (IoError e) {
+            closeQuietly(client);
+        }
+    }
+
+    /**
+     * Answers the requests that arrive now. With keep-alive it returns when all that came was answered,
+     * and the server waits for the next ones without holding a thread.
+     */
+    function serve(client: Connection): void throws IoError {
+        let input: Input = { client: client };
+        let first: bool = false;
+        try {
+            first = input.fill();
+        } catch (HttpProblem p) {}
+        if (!first) {                                     // the client closed
+            client.close();
+            return;
+        }
+        while (true) {
+            let keep: bool = self.one(client, input);
+            if (!keep) {
+                client.close();
+                return;
+            }
+            input.drop();
+            if (input.pos == input.buf.length) { return; }
+        }
+    }
+
+    /** Reads and answers one request; false when the connection must close. */
+    function one(client: Connection, input: Input): bool throws IoError {
+        let ctx: Context = { head: { text: "" } };
+        try {
+            let end: int32 = headEnd(input.buf, input.pos);
+            while (end < 0) {
+                if (input.buf.length - input.pos > MAX_HEAD) { throw HttpProblem.Refused(431, "the head is too large"); }
+                if (!input.fill()) { return false; }
+                end = headEnd(input.buf, input.pos);
+            }
+            if (end - input.pos > MAX_HEAD) { throw HttpProblem.Refused(431, "the head is too large"); }
+            ctx.head = { text: stringOfRange(input.buf, input.pos, end - 4) };
+            ctx.head.parse();
+            input.pos = end;
+            if (ctx.head.chunked) {
+                input.chunked(ctx, self.maxBody);
+            } else if (ctx.head.contentLength > 0) {
+                if (ctx.head.contentLength > self.maxBody) { throw HttpProblem.Refused(413, "the body is too large"); }
+                input.exactly(ctx, ctx.head.contentLength as int32);
+            }
+        } catch (HttpProblem p) {
+            switch (p) {
+                case Refused { status, why } -> { if (status > 0) { refuse(client, status, why); } }
+            }
+            return false;
+        }
+        self.router.dispatch(ctx);
+        let keep: bool = ctx.head.keepAlive;
+        write(client, ctx, keep);
+        return keep;
+    }
+}
+
+/** The bytes read from a connection, and how far they were used. */
+class Input {
+    let client: Connection;
+    let buf: byte[*] = [];
+    let pos: int32 = 0;
+    let chunk: byte[*] = buffer(8192);
+
+    /** Reads what has arrived; false when the client closed. A failed read is Refused(0): close, without answer. */
+    function fill(): bool throws HttpProblem {
+        let n: int32 = 0;
+        try {
+            n = self.client.read(self.chunk);
+        } catch (IoError e) {
+            throw HttpProblem.Refused(0, "the connection failed");
+        }
+        if (n == 0) { return false; }
+        for (i in 0..n) { self.buf.push(self.chunk[i]); }
+        return true;
+    }
+
+    /** Forgets the bytes already used. */
+    function drop(): void {
+        if (self.pos == 0) { return; }
+        let rest: byte[*] = [];
+        for (i in self.pos..self.buf.length) { rest.push(self.buf[i]); }
+        self.buf.clear();
+        for (b in rest) { self.buf.push(b); }
+        self.pos = 0;
+    }
+
+    /** Takes n bytes into the body of ctx. */
+    function exactly(ctx: Context, n: int32): void throws HttpProblem {
+        while (self.buf.length - self.pos < n) {
+            if (!self.fill()) { throw HttpProblem.Refused(400, "the body ended early"); }
+        }
+        for (i in self.pos..(self.pos + n)) { ctx.body.push(self.buf[i]); }
+        self.pos += n;
+    }
+
+    /** Takes a chunked body into the body of ctx: chunks up to the last one (size 0), then the trailers. */
+    function chunked(ctx: Context, max: int64): void throws HttpProblem {
+        while (true) {
+            let line: String = self.line();
+            let size: int64 = chunkSize(line);
+            if (size < 0) { throw HttpProblem.Refused(400, "a bad chunk size"); }
+            if (size == 0) {
+                while (self.line().length > 0) {}               // the trailers, up to the empty line
+                return;
+            }
+            if ((ctx.body.length as int64) + size > max) { throw HttpProblem.Refused(413, "the body is too large"); }
+            let n: int32 = size as int32;
+            while (self.buf.length - self.pos < n + 2) {
+                if (!self.fill()) { throw HttpProblem.Refused(400, "the body ended early"); }
+            }
+            if (self.buf[self.pos + n] != '\r' || self.buf[self.pos + n + 1] != '\n') {
+                throw HttpProblem.Refused(400, "a chunk without its CRLF");
+            }
+            for (i in self.pos..(self.pos + n)) { ctx.body.push(self.buf[i]); }
+            self.pos += n + 2;
+        }
+    }
+
+    /** The next line of the body (a chunk size or a trailer), at most 1 KB. */
+    function line(): String throws HttpProblem {
+        let end: int32 = lineEnd(self.buf, self.pos);
+        while (end < 0) {
+            if (self.buf.length - self.pos > 1024) { throw HttpProblem.Refused(400, "a line too long"); }
+            if (!self.fill()) { throw HttpProblem.Refused(400, "the body ended early"); }
+            end = lineEnd(self.buf, self.pos);
+        }
+        let text: String = stringOfRange(self.buf, self.pos, end);
+        self.pos = end + 2;
+        return text;
+    }
+}
+
+/** Writes the answer of ctx (without the body for HEAD, 204 and 304). */
+function write(client: Connection, ctx: Context, keep: bool): void throws IoError {
+    let out: StringBuilder = {};
+    out.add("HTTP/1.1 ${ctx.code} ${reason(ctx.code)}\r\n");
+    let empty: bool = ctx.code == 204 || ctx.code == 304;
+    if (!empty) {
+        out.add("Content-Type: ${ctx.contentType}\r\n");
+        out.add("Content-Length: ${ctx.output.length}\r\n");
+    }
+    for (h in ctx.headers) { out.add("${h.name}: ${h.value}\r\n"); }
+    if (!keep) { out.add("Connection: close\r\n"); }
+    out.add("\r\n");
+    if (!empty && ctx.head.method != "HEAD") { out.add(ctx.output); }
+    client.writeText(out.toString());
+    client.flush();
+}
+
+/** Answers a request that could not be read, and says the connection closes. */
+function refuse(client: Connection, status: int32, why: String): void throws IoError {
+    client.writeText("HTTP/1.1 ${status} ${reason(status)}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${why.length}\r\nConnection: close\r\n\r\n${why}");
+    client.flush();
+}
+
+function closeQuietly(client: Connection): void {
+    try {
+        client.close();
+    } catch (IoError e) {}
+}

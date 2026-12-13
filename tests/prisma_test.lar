@@ -1,0 +1,44 @@
+// The parser of prisma.http: what it reads and what it refuses.
+import prisma.http { Head, HttpProblem, chunkSize, digits };
+import std.test { check, checkText };
+
+/** The status a head is refused with, or 0 if it is read. */
+function refused(text: String): int32 {
+    let head: Head = { text: text };
+    try {
+        head.parse();
+    } catch (HttpProblem p) {
+        return switch (p) { case Refused { status, why } -> status; };
+    }
+    return 0;
+}
+
+test function readsARequest(): void {
+    let head: Head = { text: "GET /users/7?full=1 HTTP/1.1\r\nHost: a\r\nX-Name:  Ana " };
+    try { head.parse(); } catch (HttpProblem p) { check(false, "refused"); }
+    checkText("GET", head.method);
+    checkText("/users/7", head.path);
+    checkText("full=1", head.query);
+    checkText("Ana", head.header("x-name") ?? "");
+    check(head.keepAlive, "1.1 keeps the connection");
+}
+
+test function refusesWhatOpensHoles(): void {
+    check(refused("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nTransfer-Encoding: chunked") == 400, "CL and TE");
+    check(refused("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\nContent-Length: 3") == 400, "two CL");
+    check(refused("GET / HTTP/1.1\r\nHost: a\r\n folded") == 400, "folded");
+    check(refused("GET / HTTP/1.1\r\nHost : a") == 400, "space before ':'");
+    check(refused("GET / HTTP/1.1\r\nHost: a\nX: b") == 400, "bare LF");
+    check(refused("GET / HTTP/1.1\r\nX: b") == 400, "no Host");
+    check(refused("GET / HTTP/2.0\r\nHost: a") == 505, "version");
+    check(refused("POST / HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: gzip") == 501, "other coding");
+    check(refused("GET http://a/ HTTP/1.1\r\nHost: a") == 400, "absolute target");
+    check(refused("GET / HTTP/1.0") == 0, "1.0 without Host");
+}
+
+test function readsNumbers(): void {
+    check(digits("42") == 42, "42");
+    check(digits("+4") == -1 && digits("0x1") == -1 && digits("") == -1, "only digits");
+    check(chunkSize("1a") == 26 && chunkSize("FF;x=1") == 255, "hex");
+    check(chunkSize("g") == -1 && chunkSize("") == -1, "bad hex");
+}

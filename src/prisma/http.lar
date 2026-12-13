@@ -1,0 +1,217 @@
+// prisma.http: reading HTTP/1.1 requests (RFC 9112). It is strict where lenient parsers open holes:
+// a request with both Content-Length and Transfer-Encoding, two Content-Lengths, a folded header, a bare
+// \r or \n, or spaces around a header name is refused instead of guessed at.
+
+/** Why a request was refused: the status to answer (400, 413, 431, 501, 505) and why. */
+public enum HttpProblem { Refused(status: int32, why: String) }
+
+/** A header: of a request (views of its text) or of a response. */
+public class Header {
+    let name: String;
+    let value: String;
+}
+
+/** The most headers a request may have. */
+public let MAX_HEADERS: int32 = 100;
+
+/** The request line and the headers of a request: views of `text`, which parse() fills. */
+public class Head {
+    /** The bytes of the head, without the empty line that ends it. */
+    let text: String;
+    let method: String = "";
+    /** What was asked: "/users/7?full=1". */
+    let target: String = "";
+    /** The target before '?': "/users/7". */
+    let path: String = "";
+    /** The target after '?' ("full=1"), or "". */
+    let query: String = "";
+    let version: String = "";
+    let headers: Header[*] = [];
+    /** The Content-Length, or -1 when there is none. */
+    let contentLength: int64 = -1;
+    let chunked: bool = false;
+    /** HTTP/1.1 keeps the connection unless it says Connection: close; HTTP/1.0 the other way. */
+    let keepAlive: bool = true;
+
+    /** The value of the first header with that name (names are compared ignoring case), or null. */
+    function header(name: String): String? {
+        for (h in self.headers) {
+            if (h.name.equalsIgnoreCase(name)) { return h.value; }
+        }
+        return null;
+    }
+
+    /** Reads the request line and the headers of text. */
+    function parse(): void throws HttpProblem {
+        for (c in self.text) {
+            if (c == 0) { throw HttpProblem.Refused(400, "a byte 0 in the head"); }
+        }
+        let lines: String[*] = self.text.split("\r\n");
+        for (line in lines) {
+            if (line.contains("\r") || line.contains("\n")) { throw HttpProblem.Refused(400, "a bare CR or LF"); }
+        }
+        self.requestLine(lines[0]);
+        let host: bool = false;
+        for (i in 1..lines.length) {
+            let line: String = lines[i];
+            if (line.length == 0) { continue; }
+            if (line[0] == ' ' || line[0] == '\t') { throw HttpProblem.Refused(400, "a folded header"); }
+            let colon: int32? = line.indexOf(":");
+            if (colon == null) { throw HttpProblem.Refused(400, "a header without ':'"); }
+            let name: String = line.substring(0, colon!);
+            if (!isToken(name)) { throw HttpProblem.Refused(400, "a bad header name"); }
+            let value: String = line.substring(colon! + 1).trim();
+            if (self.headers.length == MAX_HEADERS) { throw HttpProblem.Refused(431, "too many headers"); }
+            self.headers.push(Header { name: name.clone(), value: value.clone() });
+            if (name.equalsIgnoreCase("content-length")) {
+                if (self.contentLength != -1) { throw HttpProblem.Refused(400, "two Content-Length"); }
+                self.contentLength = digits(value);
+                if (self.contentLength < 0) { throw HttpProblem.Refused(400, "a bad Content-Length"); }
+            } else if (name.equalsIgnoreCase("transfer-encoding")) {
+                if (self.chunked) { throw HttpProblem.Refused(400, "two Transfer-Encoding"); }
+                if (!value.equalsIgnoreCase("chunked")) { throw HttpProblem.Refused(501, "a Transfer-Encoding other than chunked"); }
+                self.chunked = true;
+            } else if (name.equalsIgnoreCase("connection")) {
+                let v: String = value.toLowerCase();
+                if (v.contains("close")) { self.keepAlive = false; }
+                else if (v.contains("keep-alive")) { self.keepAlive = true; }
+            } else if (name.equalsIgnoreCase("host")) {
+                if (host) { throw HttpProblem.Refused(400, "two Host"); }
+                host = true;
+            }
+        }
+        if (self.chunked && self.contentLength != -1) {
+            throw HttpProblem.Refused(400, "both Content-Length and Transfer-Encoding");
+        }
+        if (self.version == "HTTP/1.1" && !host) { throw HttpProblem.Refused(400, "no Host"); }
+    }
+
+    /** "GET /path?query HTTP/1.1": one space between the three parts. */
+    function requestLine(line: String): void throws HttpProblem {
+        let a: int32? = line.indexOf(" ");
+        if (a == null) { throw HttpProblem.Refused(400, "a bad request line"); }
+        let b: int32? = line.indexOf(" ", a! + 1);
+        if (b == null) { throw HttpProblem.Refused(400, "a bad request line"); }
+        self.method = line.substring(0, a!).clone();
+        self.target = line.substring(a! + 1, b!).clone();
+        self.version = line.substring(b! + 1).clone();
+        if (!isMethod(self.method)) { throw HttpProblem.Refused(400, "a bad method"); }
+        if (self.version.contains(" ")) { throw HttpProblem.Refused(400, "a bad request line"); }
+        if (self.version == "HTTP/1.0") {
+            self.keepAlive = false;
+        } else if (self.version != "HTTP/1.1") {
+            throw self.version.startsWith("HTTP/")
+                ? HttpProblem.Refused(505, "only HTTP/1.1 and 1.0")
+                : HttpProblem.Refused(400, "a bad version");
+        }
+        if (self.target.length == 0 || self.target[0] != '/') {
+            throw HttpProblem.Refused(400, "the target must start with '/'");
+        }
+        let q: int32? = self.target.indexOf("?");
+        if (q != null) {
+            self.path = self.target.substring(0, q!);
+            self.query = self.target.substring(q! + 1);
+        } else {
+            self.path = self.target;
+        }
+    }
+}
+
+/** Where the head that starts at `from` ends (just after its \r\n\r\n), or -1 if it has not all arrived. */
+public function headEnd(buf: byte[], from: int32): int32 {
+    let i: int32 = from;
+    while (i + 3 < buf.length) {
+        if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n') { return i + 4; }
+        i += 1;
+    }
+    return -1;
+}
+
+/** Where the line that starts at `from` ends (at its \r\n), or -1 if it has not all arrived. */
+public function lineEnd(buf: byte[], from: int32): int32 {
+    let i: int32 = from;
+    while (i + 1 < buf.length) {
+        if (buf[i] == '\r' && buf[i + 1] == '\n') { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+/** A decimal number of up to 18 digits and nothing else; -1 if it is not one. */
+public function digits(s: String): int64 {
+    if (s.length == 0 || s.length > 18) { return -1; }
+    let v: int64 = 0;
+    for (c in s) {
+        if (c < '0' || c > '9') { return -1; }
+        v = v * 10 + ((c - '0') as int64);
+    }
+    return v;
+}
+
+/** The size of a chunk ("1a3", or "1a3;name=value"): up to 15 hex digits; -1 if it is not one. */
+public function chunkSize(line: String): int64 {
+    let semi: int32 = line.indexOf(";") ?? line.length;
+    let s: String = line.substring(0, semi).trim();
+    if (s.length == 0 || s.length > 15) { return -1; }
+    let v: int64 = 0;
+    for (c in s) {
+        let d: int64 = -1;
+        if (c >= '0' && c <= '9') { d = (c - '0') as int64; }
+        else if (c >= 'a' && c <= 'f') { d = (c - 'a') as int64 + 10; }
+        else if (c >= 'A' && c <= 'F') { d = (c - 'A') as int64 + 10; }
+        if (d < 0) { return -1; }
+        v = v * 16 + d;
+    }
+    return v;
+}
+
+/** A method: 1 to 16 letters A-Z. */
+function isMethod(s: String): bool {
+    if (s.length == 0 || s.length > 16) { return false; }
+    for (c in s) {
+        if (c < 'A' || c > 'Z') { return false; }
+    }
+    return true;
+}
+
+/** A token of RFC 9110: letters, digits and !#$%&'*+-.^_`|~ (no spaces, no ':'). */
+function isToken(s: String): bool {
+    if (s.length == 0) { return false; }
+    for (c in s) {
+        let ok: bool = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            || "!#$%&'*+-.^_`|~".contains(stringOf([c]));
+        if (!ok) { return false; }
+    }
+    return true;
+}
+
+/** The text of a status: "OK", "Not Found"... */
+public function reason(status: int32): String {
+    return switch (status) {
+        case 200 -> "OK";
+        case 201 -> "Created";
+        case 204 -> "No Content";
+        case 301 -> "Moved Permanently";
+        case 302 -> "Found";
+        case 303 -> "See Other";
+        case 304 -> "Not Modified";
+        case 307 -> "Temporary Redirect";
+        case 308 -> "Permanent Redirect";
+        case 400 -> "Bad Request";
+        case 401 -> "Unauthorized";
+        case 403 -> "Forbidden";
+        case 404 -> "Not Found";
+        case 405 -> "Method Not Allowed";
+        case 409 -> "Conflict";
+        case 413 -> "Content Too Large";
+        case 415 -> "Unsupported Media Type";
+        case 422 -> "Unprocessable Content";
+        case 429 -> "Too Many Requests";
+        case 431 -> "Request Header Fields Too Large";
+        case 500 -> "Internal Server Error";
+        case 501 -> "Not Implemented";
+        case 503 -> "Service Unavailable";
+        case 505 -> "HTTP Version Not Supported";
+        default -> "";
+    };
+}
