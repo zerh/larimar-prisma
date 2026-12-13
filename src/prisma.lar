@@ -22,10 +22,16 @@ import std.encoding.json as Json;
 import std.encoding.json { JsonError };
 import std.encoding.url as Url;
 import std.io.files as Files;
-import prisma.http { Head, Header, HttpProblem, headEnd, lineEnd, chunkSize, reason };
+import std.crypto as Crypto;
+import std.encoding.base64 as Base64;
+import std.time as Time;
+import prisma.http { Head, Header, HttpProblem, Form, Upload, headEnd, lineEnd, chunkSize, reason, parameter, cookieValue, digits };
 
 /** The longest head (request line and headers) a request may have: 16 KB. */
 let MAX_HEAD: int32 = 16 * 1024;
+
+/** The name of the cookie of the session. */
+let SESSION_COOKIE: String = "prisma_session";
 
 /** A web server: where it listens, its limits, and the routes of each of its threads. */
 public class Prisma {
@@ -41,6 +47,13 @@ public class Prisma {
     let stop: StopSignal? = null;
     /** The largest body of a request, in bytes (1 MB); a bigger one is answered 413. */
     let maxBody: int64 = 1024 * 1024;
+    /**
+     * The key that signs the session cookies (HMAC-SHA256): a long random text, from the environment or a
+     * file, never in the code. With "" it makes one at start, and the sessions end when the server restarts.
+     */
+    let secret: String = "";
+    /** How long a session lasts without being changed, in seconds (7 days). */
+    let sessionMaxAge: int64 = 7 * 24 * 3600;
     /** Adds the routes: called once in each thread, with that thread's Router. */
     let routes: (Router) -> void thread safe;
 }
@@ -48,6 +61,13 @@ public class Prisma {
 /** What every thread reads: the routes of the server (in the default memory). */
 synchronized class Setup {
     let routes: (Router) -> void thread safe;
+    let secret: String;
+    let sessionMaxAge: int64;
+    let secure: bool;
+
+    function secretCopy(): String { return self.secret.clone(); }
+    function maxAge(): int64 { return self.sessionMaxAge; }
+    function isSecure(): bool { return self.secure; }
 }
 
 /**
@@ -55,7 +75,10 @@ synchronized class Setup {
  * whole program: prisma.start({ ... }) creates it there.
  */
 public function start(app: Prisma in default): void throws NetError {
-    let setup: Setup in default = { routes: app.routes };
+    let secret: String = app.secret.length > 0 ? app.secret : Base64.encodeUrl(Crypto.randomBytes(32));
+    let setup: Setup in default = {
+        routes: app.routes, secret: secret.clone(), sessionMaxAge: app.sessionMaxAge, secure: app.tls != null
+    };
     let maxBody: int64 = app.maxBody;
     let server: TcpServer = {
         host: app.host,
@@ -85,6 +108,12 @@ class Route {
     function split(): void { self.parts = self.path.split("/"); }
 }
 
+/** The page of a status (Router.error). */
+class ErrorPage {
+    let code: int32;
+    let handler: (Context) -> void;
+}
+
 /** A folder served under a prefix of the path. */
 class Static {
     let prefix: String;
@@ -97,6 +126,7 @@ public class Router {
     let befores: Route[*] = [];
     let afters: Route[*] = [];
     let statics: Static[*] = [];
+    let pages: ErrorPage[*] = [];
     /** The largest file staticFiles sends, in bytes (10 MB); a bigger one is a 404. */
     let maxFile: int64 = 10 * 1024 * 1024;
     /** What goes before the paths added now (inside controller() and path()). */
@@ -159,7 +189,24 @@ public class Router {
         self.statics.push(Static { prefix: joinPath(self.prefix, p).clone(), folder: f.clone() });
     }
 
-    /** Answers ctx: its befores, its route (or a file, or 404/405), its afters. */
+    /**
+     * Answers the requests that end with that status: r.error(404, ...) for a page of its own when nothing
+     * matched, r.error(500, ...) for a handler that called ctx.status(500). It runs after the route and
+     * before the afters, and sees the Context as the route left it.
+     */
+    function error(code: int32, handler: (Context) -> void in self): void {
+        self.pages.push(ErrorPage { code: code, handler: handler });
+    }
+
+    /**
+     * Checks the CSRF token of every POST, PUT, PATCH and DELETE (under the prefix, if any): the form's field
+     * "_csrf" or the header X-CSRF-Token must be ctx.csrfToken() of the session. Otherwise: 403.
+     */
+    function csrf(): void {
+        self.before("*", (ctx: Context) -> { checkCsrf(ctx); });
+    }
+
+    /** Answers ctx: its befores, its route (or a file, or 404/405), its error page, its afters. */
     function handle(ctx: Context): void {
         let segments: String[*] = ctx.head.path.split("/");
         if (segments.length > 2 && segments[segments.length - 1].length == 0) {   // "/users/" is "/users"
@@ -170,6 +217,12 @@ public class Router {
             if (matches(f.parts, segments)) { f.handler(ctx); }
         }
         if (!ctx.halted) { self.dispatch(ctx, segments); }
+        for (page in self.pages) {
+            if (page.code == ctx.code) {
+                page.handler(ctx);
+                break;
+            }
+        }
         for (f in self.afters) {
             if (matches(f.parts, segments)) { f.handler(ctx); }
         }
@@ -241,6 +294,19 @@ public function joinPath(prefix: String, path: String): String {
     return path[0] == '/' ? "${p}${path}" : "${p}/${path}";
 }
 
+/** 403 when a request that changes something has no CSRF token, or another one than the session's. */
+function checkCsrf(ctx: Context): void {
+    let m: String = ctx.head.method;
+    if (m == "GET" || m == "HEAD" || m == "OPTIONS") { return; }
+    let expected: String? = ctx.session("_csrf");
+    let given: String = ctx.header("X-CSRF-Token") ?? (ctx.form("_csrf") ?? "");
+    if (expected == null || given.length == 0 || !Crypto.sameBytes(expected!.bytes(), given.bytes())) {
+        ctx.status(403);
+        ctx.text("Forbidden: bad CSRF token");
+        ctx.halt();
+    }
+}
+
 /** A path inside a folder: no "..", ".", "\\", ':' or byte 0 in it. */
 function safePath(p: String): bool {
     if (p.contains("\\") || p.contains(":")) { return false; }
@@ -301,6 +367,44 @@ function matches(parts: String[], segments: String[]): bool {
     return true;
 }
 
+/** A cookie to set (ctx.setCookie). */
+public class Cookie {
+    let name: String;
+    let value: String;
+    /** Seconds it lasts; -1 (the default) until the browser closes; 0 removes it. */
+    let maxAge: int64 = -1;
+    let path: String = "/";
+    let domain: String = "";
+    /** Not readable from JavaScript (the default). */
+    let httpOnly: bool = true;
+    /** Only over https. */
+    let secure: bool = false;
+    /** "Lax" (the default), "Strict", or "None" (which needs secure). */
+    let sameSite: String = "Lax";
+
+    /** The value of its Set-Cookie header. What a cookie cannot hold (spaces, ';', ',', '"', '\\') is removed. */
+    function text(): String {
+        let b: StringBuilder = {};
+        b.add("${cookieSafe(self.name)}=${cookieSafe(self.value)}");
+        if (self.maxAge >= 0) { b.add("; Max-Age=${self.maxAge}"); }
+        if (self.path.length > 0) { b.add("; Path=${cookieSafe(self.path)}"); }
+        if (self.domain.length > 0) { b.add("; Domain=${cookieSafe(self.domain)}"); }
+        if (self.httpOnly) { b.add("; HttpOnly"); }
+        if (self.secure) { b.add("; Secure"); }
+        if (self.sameSite.length > 0) { b.add("; SameSite=${cookieSafe(self.sameSite)}"); }
+        return b.toString();
+    }
+}
+
+/** A text without what a cookie cannot hold: control bytes, spaces, '"', ',', ';' and '\\'. */
+function cookieSafe(s: String): String {
+    let b: StringBuilder = {};
+    for (c in s) {
+        if (c > 32 && c != 127 && c != '"' && c != ',' && c != ';' && c != '\\') { b.add(stringOf([c])); }
+    }
+    return b.toString();
+}
+
 /** A request and its answer: what the handlers get. The answer is written when the handler returns. */
 public class Context {
     let head: Head;
@@ -317,6 +421,142 @@ public class Context {
     let isBinary: bool = false;
     /** A before called halt(): the route does not run. */
     let halted: bool = false;
+    let secret: String = "";
+    let sessionMaxAge: int64 = 0;
+    let secureCookies: bool = false;
+    let sessionData: String[String] = {};
+    let sessionLoaded: bool = false;
+    let sessionChanged: bool = false;
+    let formData: Form? = null;
+
+    /** A field of the form sent (application/x-www-form-urlencoded or multipart/form-data), or null. */
+    function form(name: String): String? {
+        self.loadForm();
+        let v: String? = self.formData!.fields[name];
+        return v != null ? v!.clone() : null;
+    }
+
+    /** A file of the form sent (multipart/form-data) by the name of its field, or null. */
+    function file(name: String): Upload? in self {
+        self.loadForm();
+        for (f in self.formData!.files) {
+            if (f.field == name) { return f; }
+        }
+        return null;
+    }
+
+    /** Reads the form of the body the first time it is asked for; a body that is not a form has no fields. */
+    function loadForm(): void {
+        if (self.formData != null) { return; }
+        self.formData = {};
+        let type: String = (self.head.header("content-type") ?? "").toLowerCase();
+        if (type.startsWith("application/x-www-form-urlencoded")) {
+            self.formData!.urlencoded(stringOf(self.body));
+        } else if (type.startsWith("multipart/form-data")) {
+            let boundary: String = parameter(self.head.header("content-type") ?? "", "boundary") ?? "";
+            try {
+                self.formData!.multipart(self.body, boundary);
+            } catch (HttpProblem p) {
+                self.formData = {};
+            }
+        }
+    }
+
+    /** A cookie of the request, or null. */
+    function cookie(name: String): String? {
+        let h: String? = self.head.header("cookie");
+        return h != null ? cookieValue(h!, name) : null;
+    }
+
+    /** Sets a cookie: ctx.setCookie({ name: "theme", value: "dark", maxAge: 3600 }). */
+    function setCookie(c: Cookie): void {
+        self.headers.push(Header { name: "Set-Cookie", value: c.text() });
+    }
+
+    /** Removes a cookie (of the path "/"). */
+    function removeCookie(name: String): void { self.setCookie({ name: name, value: "", maxAge: 0 }); }
+
+    /** A value of the session, or null. */
+    function session(name: String): String? {
+        self.loadSession();
+        let v: String? = self.sessionData[name];
+        return v != null ? v!.clone() : null;
+    }
+
+    /**
+     * Keeps a value in the session: in a cookie signed with the server's secret, so the client can read it
+     * but not change it. Keep it small (a cookie holds about 4 KB) and without secrets: an id, a name.
+     */
+    function setSession(name: String, value: String): void {
+        self.loadSession();
+        self.sessionData[name.clone()] = value.clone();
+        self.sessionChanged = true;
+    }
+
+    /** Removes a value of the session. */
+    function removeSession(name: String): void {
+        self.loadSession();
+        if (self.sessionData.remove(name)) { self.sessionChanged = true; }
+    }
+
+    /** Ends the session (logout): its cookie is removed. */
+    function clearSession(): void {
+        self.loadSession();
+        self.sessionData.clear();
+        self.sessionChanged = true;
+    }
+
+    /** The CSRF token of the session (made the first time): put it in the forms as the field "_csrf". */
+    function csrfToken(): String {
+        let t: String? = self.session("_csrf");
+        if (t != null) { return t!; }
+        let token: String = Base64.encodeUrl(Crypto.randomBytes(32));
+        self.setSession("_csrf", token);
+        return token;
+    }
+
+    /** Reads the session cookie the first time: a bad signature, or an old one, is no session. */
+    function loadSession(): void {
+        if (self.sessionLoaded) { return; }
+        self.sessionLoaded = true;
+        let raw: String? = self.cookie(SESSION_COOKIE);
+        if (raw == null) { return; }
+        let dot: int32? = raw!.indexOf(".");
+        if (dot == null) { return; }
+        let payload: String = raw!.substring(0, dot!);
+        let signature: String = raw!.substring(dot! + 1);
+        let expected: String = Base64.encodeUrl(Crypto.hmacSha256(self.secret.bytes(), payload.bytes()));
+        if (!Crypto.sameBytes(expected.bytes(), signature.bytes())) { return; }
+        let decoded: byte[*]? = Base64.decodeUrl(payload);
+        if (decoded == null) { return; }
+        let q: Table = Url.parseQuery(stringOf(decoded!));
+        let expires: int64 = -1;
+        for (key, value in q.fields) {
+            if (value is String v) {
+                if (key == "_exp") { expires = digits(v); }
+                else { self.sessionData[key.clone()] = v.clone(); }
+            }
+        }
+        if (expires < Time.now() / 1000) { self.sessionData.clear(); }
+    }
+
+    /** Writes the session cookie, if the session changed. */
+    function saveSession(): void {
+        if (!self.sessionChanged) { return; }
+        if (self.sessionData.length == 0) {
+            self.removeCookie(SESSION_COOKIE);
+            return;
+        }
+        let q: StringBuilder = {};
+        q.add("_exp=${Time.now() / 1000 + self.sessionMaxAge}");
+        for (key, value in self.sessionData) { q.add("&${Url.encode(key)}=${Url.encode(value)}"); }
+        let text: String = q.toString();
+        let payload: String = Base64.encodeUrl(text.bytes());
+        let signature: String = Base64.encodeUrl(Crypto.hmacSha256(self.secret.bytes(), payload.bytes()));
+        self.setCookie({
+            name: SESSION_COOKIE, value: "${payload}.${signature}", maxAge: self.sessionMaxAge, secure: self.secureCookies
+        });
+    }
 
     /** "GET", "POST"... */
     function method(): String { return self.head.method; }
@@ -408,10 +648,16 @@ class Server implements TcpHandler {
     let maxBody: int64;
     let router: Router = {};
     let ready: bool = false;
+    let secret: String = "";
+    let sessionMaxAge: int64 = 0;
+    let secure: bool = false;
 
     override function handle(client: Connection): void {
         if (!self.ready) {
             self.setup.routes(self.router);
+            self.secret = self.setup.secretCopy();
+            self.sessionMaxAge = self.setup.maxAge();
+            self.secure = self.setup.isSecure();
             self.ready = true;
         }
         try {
@@ -448,7 +694,9 @@ class Server implements TcpHandler {
 
     /** Reads and answers one request; false when the connection must close. */
     function one(client: Connection, input: Input): bool throws IoError {
-        let ctx: Context = { head: { text: "" } };
+        let ctx: Context = {
+            head: { text: "" }, secret: self.secret, sessionMaxAge: self.sessionMaxAge, secureCookies: self.secure
+        };
         try {
             let end: int32 = headEnd(input.buf, input.pos);
             while (end < 0) {
@@ -473,6 +721,7 @@ class Server implements TcpHandler {
             return false;
         }
         self.router.handle(ctx);
+        ctx.saveSession();
         let keep: bool = ctx.head.keepAlive;
         write(client, ctx, keep);
         return keep;

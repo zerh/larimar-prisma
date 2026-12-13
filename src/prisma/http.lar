@@ -2,6 +2,8 @@
 // a request with both Content-Length and Transfer-Encoding, two Content-Lengths, a folded header, a bare
 // \r or \n, or spaces around a header name is refused instead of guessed at.
 
+import std.encoding.url as Url;
+
 /** Why a request was refused: the status to answer (400, 413, 431, 501, 505) and why. */
 public enum HttpProblem { Refused(status: int32, why: String) }
 
@@ -214,4 +216,133 @@ public function reason(status: int32): String {
         case 505 -> "HTTP Version Not Supported";
         default -> "";
     };
+}
+
+/** Where the bytes of `pattern` are in buf, looking from `from` on; -1 if they are not there. */
+public function findBytes(buf: byte[], pattern: String, from: int32): int32 {
+    let m: int32 = pattern.length;
+    if (m == 0) { return from; }
+    let first: byte = pattern[0];
+    let i: int32 = from < 0 ? 0 : from;
+    while (i + m <= buf.length) {
+        if (buf[i] == first) {
+            let j: int32 = 1;
+            while (j < m && buf[i + j] == pattern[j]) { j += 1; }
+            if (j == m) { return i; }
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+/** A file sent in a form (multipart/form-data). */
+public class Upload {
+    /** The name of the form's field. */
+    let field: String = "";
+    /** The name the browser gave the file, without folders ("" if it gave none). Never use it as a path as it is. */
+    let filename: String = "";
+    let contentType: String = "application/octet-stream";
+    let data: byte[*] = [];
+}
+
+/** The most fields and files a form may have. */
+public let MAX_PARTS: int32 = 1000;
+
+/** The fields and files of a form. */
+public class Form {
+    let fields: String[String] = {};
+    let files: Upload[*] = [];
+
+    /** Reads an application/x-www-form-urlencoded body ("a=1&b=dos+tres"). */
+    function urlencoded(text: String): void {
+        let q: Table = Url.parseQuery(text);
+        for (key, value in q.fields) {
+            if (value is String s && !self.fields.containsKey(key)) { self.fields[key.clone()] = s.clone(); }
+        }
+    }
+
+    /** Reads a multipart/form-data body: its text fields, and its files. */
+    function multipart(body: byte[], boundary: String): void throws HttpProblem {
+        if (boundary.length == 0 || boundary.length > 70) { throw HttpProblem.Refused(400, "a bad boundary"); }
+        let first: int32 = findBytes(body, "--${boundary}", 0);
+        if (first < 0) { throw HttpProblem.Refused(400, "no boundary in the body"); }
+        let delimiter: String = "\r\n--${boundary}";
+        let pos: int32 = first + boundary.length + 2;
+        let count: int32 = 0;
+        while (true) {
+            if (pos + 1 < body.length && body[pos] == '-' && body[pos + 1] == '-') { return; }   // the last
+            if (pos + 1 >= body.length || body[pos] != '\r' || body[pos + 1] != '\n') {
+                throw HttpProblem.Refused(400, "a bad part");
+            }
+            pos += 2;
+            let headEnd: int32 = findBytes(body, "\r\n\r\n", pos);
+            if (headEnd < 0) { throw HttpProblem.Refused(400, "a part without its headers"); }
+            let end: int32 = findBytes(body, delimiter, headEnd + 4);
+            if (end < 0) { throw HttpProblem.Refused(400, "a part without its end"); }
+            count += 1;
+            if (count > MAX_PARTS) { throw HttpProblem.Refused(413, "too many parts"); }
+            let name: String = "";
+            let filename: String? = null;
+            let type: String = "application/octet-stream";
+            let partHead: String = stringOfRange(body, pos, headEnd);
+            for (line in partHead.split("\r\n")) {
+                let colon: int32? = line.indexOf(":");
+                if (colon == null) { continue; }
+                let header: String = line.substring(0, colon!).trim();
+                let value: String = line.substring(colon! + 1).trim();
+                if (header.equalsIgnoreCase("content-disposition")) {
+                    name = (parameter(value, "name") ?? "").clone();
+                    let f: String? = parameter(value, "filename");
+                    filename = f != null ? f!.clone() : null;
+                } else if (header.equalsIgnoreCase("content-type")) {
+                    type = value.clone();
+                }
+            }
+            let from: int32 = headEnd + 4;
+            if (filename != null) {
+                self.files.push(Upload { field: name.clone(), filename: baseName(filename!).clone(), contentType: type.clone() });
+                let file: Upload = self.files[self.files.length - 1];
+                for (i in from..end) { file.data.push(body[i]); }
+            } else if (!self.fields.containsKey(name)) {
+                self.fields[name.clone()] = stringOfRange(body, from, end);
+            }
+            pos = end + delimiter.length;
+        }
+    }
+}
+
+/** The value of a parameter of a header ('form-data; name="photo"; filename="a.png"': "photo"), or null. */
+public function parameter(header: String, key: String): String? {
+    for (piece in header.split(";")) {
+        let p: String = piece.trim();
+        let eq: int32? = p.indexOf("=");
+        if (eq == null || !p.substring(0, eq!).trim().equalsIgnoreCase(key)) { continue; }
+        let v: String = p.substring(eq! + 1).trim();
+        if (v.length >= 2 && v[0] == '"' && v[v.length - 1] == '"') { v = v.substring(1, v.length - 1); }
+        return v.clone();
+    }
+    return null;
+}
+
+/** A file name without its folders: "C:\\fotos\\a.png" and "../a.png" give "a.png". */
+function baseName(name: String): String {
+    let from: int32 = 0;
+    for (i, c in name) {
+        if (c == '/' || c == '\\') { from = i + 1; }
+    }
+    let b: String = name.substring(from);
+    return b == ".." || b == "." ? "" : b.clone();
+}
+
+/** The value of a cookie in a Cookie header ("a=1; b=2"), or null. */
+public function cookieValue(header: String, name: String): String? {
+    for (piece in header.split(";")) {
+        let p: String = piece.trim();
+        let eq: int32? = p.indexOf("=");
+        if (eq == null || p.substring(0, eq!) != name) { continue; }
+        let v: String = p.substring(eq! + 1);
+        if (v.length >= 2 && v[0] == '"' && v[v.length - 1] == '"') { v = v.substring(1, v.length - 1); }
+        return v.clone();
+    }
+    return null;
 }

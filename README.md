@@ -148,6 +148,101 @@ r.path("/api/v1", (r: Router) -> {           // routes under a prefix, without a
 });
 ```
 
+### Errors and error pages
+
+A handler cannot throw (a lambda in Larimar never does), so it catches what can fail and says the status;
+`r.error(code, ...)` gives that status a page of its own:
+
+```actionscript
+r.error(404, (ctx: Context) -> { ctx.html("<h1>Not here: ${ctx.path()}</h1>"); });
+r.error(500, (ctx: Context) -> { ctx.html("<h1>Something failed</h1>"); });
+
+r.get("/report", (ctx: Context) -> {
+    try {
+        ctx.bytes(Files.readBytes("files/report.pdf"), "application/pdf");
+    } catch (IoError e) {
+        println("report: ${Files.message(e)}");
+        ctx.status(500);                     // the page of r.error(500) answers
+    }
+});
+```
+
+A panic (an index out of range, `!` on null) ends the program, as in any Larimar program: run the server
+under something that starts it again (systemd, Docker, a supervisor).
+
+### Forms and uploads
+
+```actionscript
+import prisma.http { Upload };
+
+// <form method="post" enctype="multipart/form-data"> with the fields "title" and "photo"
+r.post("/photos", (ctx: Context) -> {
+    let title: String = ctx.form("title") ?? "";
+    let photo: Upload? = ctx.file("photo");
+    if (photo == null) {
+        ctx.status(400);
+        ctx.text("no photo");
+        return;
+    }
+    // photo!.filename ("a.png", without folders), photo!.contentType, photo!.data (the bytes)
+    ctx.text("${title}: ${photo!.filename}, ${photo!.data.length} bytes");
+});
+```
+
+`ctx.form(name)` reads `application/x-www-form-urlencoded` and `multipart/form-data` alike. Never use the
+`filename` the browser sent as a path as it is: choose the name of the file you save.
+
+### Cookies
+
+```actionscript
+r.get("/dark", (ctx: Context) -> {
+    ctx.setCookie({ name: "theme", value: "dark", maxAge: 30 * 24 * 3600 });   // HttpOnly, SameSite=Lax, Path=/
+    ctx.text("theme: ${ctx.cookie("theme") ?? "light"}");
+});
+r.get("/light", (ctx: Context) -> { ctx.removeCookie("theme"); });
+```
+
+### Sessions and login
+
+The session lives in a cookie signed with HMAC-SHA256: the browser can read it but not change it. Keep it
+small (an id, a name) and without secrets.
+
+```actionscript
+import std.os as Os;
+
+prisma.start({
+    port: 8080,
+    secret: Os.env("PRISMA_SECRET") ?? "", // a long random text; with "" sessions end when the server restarts
+    sessionMaxAge: 7 * 24 * 3600,          // seconds
+    routes: (r: Router) -> {
+        r.post("/login", (ctx: Context) -> {
+            // check ctx.form("user") and ctx.form("password") against your users first
+            ctx.setSession("user", ctx.form("user") ?? "");
+            ctx.redirect("/me");
+        });
+        r.get("/me", (ctx: Context) -> { ctx.text("user: ${ctx.session("user") ?? "nobody"}"); });
+        r.post("/logout", (ctx: Context) -> {
+            ctx.clearSession();
+            ctx.redirect("/");
+        });
+    }
+});
+```
+
+### CSRF
+
+`r.csrf()` checks every `POST`, `PUT`, `PATCH` and `DELETE`: the field `_csrf` of the form, or the header
+`X-CSRF-Token`, must be the token of the session; otherwise it answers 403. It covers every route, wherever
+it is called (inside `r.path` or a controller, only those under the prefix).
+
+```actionscript
+r.csrf();
+r.get("/login", (ctx: Context) -> {
+    let token: String = ctx.csrfToken();
+    ctx.html("<form method=post action=/login><input type=hidden name=_csrf value=${token}><input name=user><button>Enter</button></form>");
+});
+```
+
 ### Redirects and status codes
 
 ```actionscript
@@ -218,7 +313,8 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
 
 - **`prisma.start({ ... })`** listens and serves until its `stop` (a `StopSignal`) says stop. Its fields:
   `host` (`"127.0.0.1"`), `port` (8080), `threads` (16), `stackSize` (64 KB per thread, enough with TLS),
-  `tls` (an `OpenSslProvider`), `stop`, `maxBody` (1 MB) and `routes`.
+  `tls` (an `OpenSslProvider`), `stop`, `maxBody` (1 MB), `secret` (signs the sessions), `sessionMaxAge`
+  (7 days) and `routes`.
 - **Each thread builds its own `Router`**: `routes` is called once in each thread. The handlers and
   controllers of a thread are its own and need no lock; what the threads share goes in `synchronized`
   objects created in the default memory.
@@ -240,6 +336,13 @@ prisma.start({ port: 8443, tls: tls, routes: (r: Router) -> { ... } });
   `bytes(data, contentType)`, `redirect(url)`, and `halt()`. The answer is written when the handler and the
   afters return. `Files.readBytes(path)` (`std.io.files`) gives a whole file as bytes, for
   `ctx.bytes`.
+- **Error pages:** `r.error(code, h)` runs after the route (and before the afters) when the answer has that
+  status.
+- **Forms, cookies and sessions:** `ctx.form(name)`, `ctx.file(name)` (an `Upload`), `ctx.cookie(name)`,
+  `ctx.setCookie({ ... })` (a `Cookie`: `maxAge`, `path`, `domain`, `httpOnly`, `secure`, `sameSite`),
+  `ctx.removeCookie(name)`, `ctx.session(name)`, `ctx.setSession(name, value)`, `ctx.removeSession(name)`,
+  `ctx.clearSession()`, `ctx.csrfToken()`; `r.csrf()`. The session cookie is `prisma_session` (HttpOnly,
+  SameSite=Lax, Secure with TLS).
 - **Each request has its own memory**, freed when its answer has been written.
 
 ## The parser
@@ -252,5 +355,5 @@ body over `maxBody` (413). Pipelined requests are answered in order.
 
 ## Not yet
 
-HTTP/2, `Last-Modified`/`ETag` and 304 for static files, sending big files by parts, templates,
-WebSockets and SSE.
+Templates, a database, `Last-Modified`/`ETag` and 304 for static files, the `Date` header, an access log,
+CORS, sending big files by parts, WebSockets and SSE, HTTP/2.

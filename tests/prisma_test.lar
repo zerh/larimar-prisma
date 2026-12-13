@@ -1,6 +1,6 @@
 // The parser of prisma.http: what it reads and what it refuses.
 import prisma;
-import prisma.http { Head, HttpProblem, chunkSize, digits };
+import prisma.http { Head, HttpProblem, Form, chunkSize, digits, cookieValue };
 import std.test { check, checkText };
 
 /** The status a head is refused with, or 0 if it is read. */
@@ -55,4 +55,20 @@ test function joinsPaths(): void {
     checkText("/users/:id", prisma.joinPath("/users/", "/:id"));
     checkText("/api/users/*", prisma.joinPath("api/users", "*"));
     checkText("/x", prisma.joinPath("", "/x"));
+}
+
+test function readsMultipart(): void {
+    let body: String = "--XY\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nPlaya\r\n--XY\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"C:\\\\f\\\\a.png\"\r\nContent-Type: image/png\r\n\r\nPNG!\r\n--XY--\r\n";
+    let form: Form = {};
+    try { form.multipart(body.bytes(), "XY"); } catch (HttpProblem p) { check(false, "refused"); }
+    checkText("Playa", form.fields["title"] ?? "");
+    check(form.files.length == 1, "one file");
+    checkText("a.png", form.files[0].filename);
+    checkText("image/png", form.files[0].contentType);
+    check(form.files[0].data.length == 4, "its bytes");
+}
+
+test function readsCookies(): void {
+    checkText("dark", cookieValue("a=1; theme=dark; b=2", "theme") ?? "");
+    check(cookieValue("atheme=x", "theme") == null, "a whole name");
 }
