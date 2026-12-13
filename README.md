@@ -56,9 +56,17 @@ prisma = "../larimar-prisma"
   objects created in the default memory.
 - **Routes:** `get`, `post`, `put`, `patch`, `delete`; `/users/:id` takes a parameter (`ctx.param("id")`),
   a last `*` takes the rest. No route: 404; the path with another method: 405. `HEAD` uses the `GET` route.
+- **Filters:** `r.before("/api/*", h)` runs before the route of the paths it matches (`"*"` for all), in
+  the order they were added; one that calls `ctx.halt()` stops the ones after it and the route.
+  `r.after("*", h)` runs after the route, always (after a 404 or a `halt()` too).
+- **Static files:** `r.staticFiles("/assets", "public")` answers `/assets/app.css` with `public/app.css`,
+  and a folder with its `index.html`, for `GET` and `HEAD` when no route matches. The Content-Type comes
+  from the extension. A path with `..`, `.`, `\` or `:` (also as `%2e%2e`) is a 404, so nothing outside the
+  folder is sent; a file over `r.maxFile` (10 MB) too, because the file is read whole.
 - **`Context`:** `method()`, `path()`, `param(name)`, `query(name)`, `header(name)`, `bodyText()`,
   `bodyJson()`; the answer with `status(code)`, `setHeader(name, value)`, `text`, `html`, `json`,
-  `redirect(url)`. The answer is written when the handler returns.
+  `bytes(data, contentType)`, `redirect(url)`, and `halt()`. The answer is written when the handler and the
+  afters return. `prisma.readBytes(path)` gives a whole file as bytes, for `ctx.bytes`.
 - **Each request has its own memory**, freed when its answer has been written.
 
 ## The parser
@@ -71,4 +79,5 @@ body over `maxBody` (413). Pipelined requests are answered in order.
 
 ## Not yet
 
-HTTP/2, static files, filters (before/after), templates, WebSockets and SSE.
+HTTP/2, `Last-Modified`/`ETag` and 304 for static files, sending big files by parts, templates,
+WebSockets and SSE.

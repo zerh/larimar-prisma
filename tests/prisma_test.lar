@@ -1,4 +1,5 @@
 // The parser of prisma.http: what it reads and what it refuses.
+import prisma;
 import prisma.http { Head, HttpProblem, chunkSize, digits };
 import std.test { check, checkText };
 
@@ -41,4 +42,10 @@ test function readsNumbers(): void {
     check(digits("+4") == -1 && digits("0x1") == -1 && digits("") == -1, "only digits");
     check(chunkSize("1a") == 26 && chunkSize("FF;x=1") == 255, "hex");
     check(chunkSize("g") == -1 && chunkSize("") == -1, "bad hex");
+}
+
+test function knowsContentTypes(): void {
+    checkText("text/css; charset=utf-8", prisma.contentTypeOf("public/app.CSS"));
+    checkText("image/png", prisma.contentTypeOf("a.b/logo.png"));
+    checkText("application/octet-stream", prisma.contentTypeOf("v1.2/README"));
 }

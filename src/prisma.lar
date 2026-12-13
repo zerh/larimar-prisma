@@ -21,6 +21,7 @@ import std.io { IoError, buffer };
 import std.encoding.json as Json;
 import std.encoding.json { JsonError };
 import std.encoding.url as Url;
+import std.io.files as Files;
 import prisma.http { Head, Header, HttpProblem, headEnd, lineEnd, chunkSize, reason };
 
 /** The longest head (request line and headers) a request may have: 16 KB. */
@@ -84,9 +85,20 @@ class Route {
     function split(): void { self.parts = self.path.split("/"); }
 }
 
+/** A folder served under a prefix of the path. */
+class Static {
+    let prefix: String;
+    let folder: String;
+}
+
 /** The routes of one thread. */
 public class Router {
     let routes: Route[*] = [];
+    let befores: Route[*] = [];
+    let afters: Route[*] = [];
+    let statics: Static[*] = [];
+    /** The largest file staticFiles sends, in bytes (10 MB); a bigger one is a 404. */
+    let maxFile: int64 = 10 * 1024 * 1024;
 
     function get(path: String, handler: (Context) -> void in self): void { self.add("GET", path, handler); }
     function post(path: String, handler: (Context) -> void in self): void { self.add("POST", path, handler); }
@@ -104,11 +116,49 @@ public class Router {
     }
 
     /**
-     * Answers ctx with the route of its method and path: 404 when no path matches, 405 when one matches
-     * with another method. HEAD is answered by the GET route (without the body).
+     * Runs before the route of the paths it matches ("/api/*", "*" for all), in the order they were added.
+     * One that calls ctx.halt() stops the ones after it and the route.
      */
-    function dispatch(ctx: Context): void {
+    function before(path: String, handler: (Context) -> void in self): void {
+        self.befores.push(Route { method: "", path: path.clone(), handler: handler });
+        self.befores[self.befores.length - 1].split();
+    }
+
+    /** Runs after the route of the paths it matches, always (after a 404 or a halt() too). */
+    function after(path: String, handler: (Context) -> void in self): void {
+        self.afters.push(Route { method: "", path: path.clone(), handler: handler });
+        self.afters[self.afters.length - 1].split();
+    }
+
+    /**
+     * Serves the files of a folder under a prefix: staticFiles("/assets", "public") answers
+     * /assets/app.css with public/app.css, and a folder with its index.html. Only GET and HEAD, and only
+     * when no route matches. A path with "..", "." or "\\" is a 404, so nothing outside the folder is sent.
+     */
+    function staticFiles(prefix: String, folder: String): void {
+        let p: String = prefix.endsWith("/") ? prefix.substring(0, prefix.length - 1) : prefix;
+        let f: String = folder.endsWith("/") ? folder.substring(0, folder.length - 1) : folder;
+        self.statics.push(Static { prefix: p.clone(), folder: f.clone() });
+    }
+
+    /** Answers ctx: its befores, its route (or a file, or 404/405), its afters. */
+    function handle(ctx: Context): void {
         let segments: String[*] = ctx.head.path.split("/");
+        for (f in self.befores) {
+            if (ctx.halted) { break; }
+            if (matches(f.parts, segments)) { f.handler(ctx); }
+        }
+        if (!ctx.halted) { self.dispatch(ctx, segments); }
+        for (f in self.afters) {
+            if (matches(f.parts, segments)) { f.handler(ctx); }
+        }
+    }
+
+    /**
+     * Answers ctx with the route of its method and path, or a static file: 404 when nothing matches, 405
+     * when a path matches with another method. HEAD is answered by the GET route (without the body).
+     */
+    function dispatch(ctx: Context, segments: String[]): void {
         let method: String = ctx.head.method == "HEAD" ? "GET" : ctx.head.method;
         let other: bool = false;
         for (route in self.routes) {
@@ -127,9 +177,91 @@ public class Router {
             route.handler(ctx);
             return;
         }
+        if (method == "GET" && self.serveFile(ctx)) { return; }
         ctx.status(other ? 405 : 404);
         ctx.text(other ? "Method Not Allowed" : "Not Found");
     }
+
+    /** Sends the file of a staticFiles folder that ctx's path names; false if there is none. */
+    function serveFile(ctx: Context): bool {
+        let path: String = ctx.head.path;
+        for (s in self.statics) {
+            if (!path.startsWith(s.prefix)) { continue; }
+            let rest: String = path.substring(s.prefix.length);
+            if (rest.length > 0 && rest[0] != '/') { continue; }       // "/assetsX" is not under "/assets"
+            let name: String? = Url.decode(rest);
+            if (name == null || !safePath(name!)) { return false; }
+            let file: String = "${s.folder}${name!}";
+            if (Files.isDirectory(file)) { file = file.endsWith("/") ? "${file}index.html" : "${file}/index.html"; }
+            if (!Files.isFile(file)) { continue; }
+            if (Files.size(file) > self.maxFile) { return false; }
+            try {
+                let data: byte[*] = readBytes(file);
+                ctx.bytes(data, contentTypeOf(file));
+            } catch (IoError e) {
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+}
+
+/** A path inside a folder: no "..", ".", "\\", ':' or byte 0 in it. */
+function safePath(p: String): bool {
+    if (p.contains("\\") || p.contains(":")) { return false; }
+    for (c in p) {
+        if (c == 0) { return false; }
+    }
+    for (part in p.split("/")) {
+        if (part == ".." || part == ".") { return false; }
+    }
+    return true;
+}
+
+/** The Content-Type of a file, by its extension. */
+public function contentTypeOf(path: String): String {
+    let dot: int32 = -1;
+    for (i, c in path) {
+        if (c == '.') { dot = i; }
+        if (c == '/') { dot = -1; }
+    }
+    let ext: String = dot < 0 ? "" : path.substring(dot + 1).toLowerCase();
+    return switch (ext) {
+        case "html", "htm" -> "text/html; charset=utf-8";
+        case "css" -> "text/css; charset=utf-8";
+        case "js", "mjs" -> "text/javascript; charset=utf-8";
+        case "json" -> "application/json";
+        case "txt" -> "text/plain; charset=utf-8";
+        case "xml" -> "application/xml";
+        case "svg" -> "image/svg+xml";
+        case "png" -> "image/png";
+        case "jpg", "jpeg" -> "image/jpeg";
+        case "gif" -> "image/gif";
+        case "webp" -> "image/webp";
+        case "ico" -> "image/x-icon";
+        case "woff" -> "font/woff";
+        case "woff2" -> "font/woff2";
+        case "pdf" -> "application/pdf";
+        case "wasm" -> "application/wasm";
+        case "mp4" -> "video/mp4";
+        case "mp3" -> "audio/mpeg";
+        default -> "application/octet-stream";
+    };
+}
+
+/** The whole file as bytes. */
+public function readBytes(path: String): byte[*] throws IoError {
+    let f: Files.File = Files.open(path);
+    let all: byte[*] = [];
+    let chunk: byte[*] = buffer(65536);
+    while (true) {
+        let n: int32 = f.read(chunk);
+        if (n == 0) { break; }
+        for (i in 0..n) { all.push(chunk[i]); }
+    }
+    f.close();
+    return all;
 }
 
 /** Whether a route's parts match the segments of a path: ":name" takes one, a last "*" takes the rest. */
@@ -159,6 +291,11 @@ public class Context {
     let headers: Header[*] = [];
     let contentType: String = "text/plain; charset=utf-8";
     let output: String = "";
+    /** The answer, when it is bytes (ctx.bytes). */
+    let binary: byte[*] = [];
+    let isBinary: bool = false;
+    /** A before called halt(): the route does not run. */
+    let halted: bool = false;
 
     /** "GET", "POST"... */
     function method(): String { return self.head.method; }
@@ -195,20 +332,34 @@ public class Context {
         self.headers.push(Header { name: clean(name).clone(), value: clean(value).clone() });
     }
 
+    /** Stops the befores after this one and the route (the afters still run). */
+    function halt(): void { self.halted = true; }
+
+    /** Answers with bytes: an image, a file (prisma.readBytes), anything binary. */
+    function bytes(data: byte[], contentType: String): void {
+        self.contentType = contentType.clone();
+        self.isBinary = true;
+        self.binary.clear();
+        for (b in data) { self.binary.push(b); }
+    }
+
     /** Answers with text. */
     function text(s: String): void {
+        self.isBinary = false;
         self.contentType = "text/plain; charset=utf-8";
         self.output = s.clone();
     }
 
     /** Answers with HTML. */
     function html(s: String): void {
+        self.isBinary = false;
         self.contentType = "text/html; charset=utf-8";
         self.output = s.clone();
     }
 
     /** Answers with JSON. */
     function json(t: Table): void {
+        self.isBinary = false;
         self.contentType = "application/json";
         self.output = Json.stringify(t);
     }
@@ -300,7 +451,7 @@ class Server implements TcpHandler {
             }
             return false;
         }
-        self.router.dispatch(ctx);
+        self.router.handle(ctx);
         let keep: bool = ctx.head.keepAlive;
         write(client, ctx, keep);
         return keep;
@@ -390,13 +541,15 @@ function write(client: Connection, ctx: Context, keep: bool): void throws IoErro
     let empty: bool = ctx.code == 204 || ctx.code == 304;
     if (!empty) {
         out.add("Content-Type: ${ctx.contentType}\r\n");
-        out.add("Content-Length: ${ctx.output.length}\r\n");
+        out.add("Content-Length: ${ctx.isBinary ? ctx.binary.length : ctx.output.length}\r\n");
     }
     for (h in ctx.headers) { out.add("${h.name}: ${h.value}\r\n"); }
     if (!keep) { out.add("Connection: close\r\n"); }
     out.add("\r\n");
-    if (!empty && ctx.head.method != "HEAD") { out.add(ctx.output); }
+    let body: bool = !empty && ctx.head.method != "HEAD";
+    if (body && !ctx.isBinary) { out.add(ctx.output); }
     client.writeText(out.toString());
+    if (body && ctx.isBinary) { client.write(ctx.binary); }
     client.flush();
 }
 

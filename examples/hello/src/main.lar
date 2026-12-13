@@ -27,7 +27,17 @@ function main(): int32 {
         prisma.start({
             port: 8080,
             routes: (r: Router) -> {
+                r.staticFiles("/assets", "public");
+                r.before("/api/*", (ctx: Context) -> {
+                    if (ctx.header("Authorization") == null) {
+                        ctx.status(401);
+                        ctx.text("Unauthorized");
+                        ctx.halt();
+                    }
+                });
+                r.after("*", (ctx: Context) -> { ctx.setHeader("X-Content-Type-Options", "nosniff"); });
                 r.get("/", (ctx: Context) -> { ctx.html("<h1>Hola desde Prisma</h1>"); });
+                r.get("/api/secret", (ctx: Context) -> { ctx.text("secret"); });
                 r.get("/old", (ctx: Context) -> { ctx.redirect("/"); });
                 r.controller(Users {});
             }
