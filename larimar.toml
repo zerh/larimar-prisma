@@ -1,0 +1,6 @@
+[project]
+name = "larimar-prisma"
+main = "src/main.lar"
+
+[c]
+flags = ["-O2"]
