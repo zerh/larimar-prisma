@@ -2,7 +2,7 @@
 
 **Site and manual:** https://zerh.github.io/larimar-prisma/ ([manual](https://zerh.github.io/larimar-prisma/manual.html))
 
-A small web framework for [Larimar](https://github.com/zerh/larimar) (2.1.0 or later), in the style of Javalin: routes with
+A small web framework for [Larimar](https://github.com/zerh/larimar) (2.1.1 or later), in the style of Javalin: routes with
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,
 keep-alive and optional TLS.
 
@@ -468,3 +468,7 @@ body over `maxBody` (413). Pipelined requests are answered in order.
 
 A database, `Last-Modified`/`ETag` and 304 for static files, the `Date` header, an access log,
 CORS, sending big files by parts, WebSockets and SSE, HTTP/2.
+
+## License
+
+MIT: see [LICENSE](LICENSE).

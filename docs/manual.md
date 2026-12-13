@@ -10,7 +10,7 @@ This manual is also [in Spanish](manual.es.md).
 
 ### What you need
 
-[Larimar](https://zerh.github.io/larimar/) 2.1.0 or later, and the repository of Prisma:
+[Larimar](https://zerh.github.io/larimar/) 2.1.1 or later, and the repository of Prisma:
 
 ```sh
 git clone https://github.com/zerh/larimar-prisma
