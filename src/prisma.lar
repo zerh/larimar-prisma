@@ -16,7 +16,7 @@
 // synchronized objects created in the default memory. Each request has its own memory, freed when its
 // answer has been written.
 
-import std.net { TcpServer, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError, guarded };
+import std.net { TcpServer, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError };
 import std.io { IoError, buffer };
 import std.encoding.json as Json;
 import std.encoding.json { JsonError };
