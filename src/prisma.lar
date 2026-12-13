@@ -463,8 +463,8 @@ public class Context {
     let headers: Header[*] = [];
     let contentType: String = "text/plain; charset=utf-8";
     let output: String = "";
-    /** Where ctx.render writes a template (output is then a view of it). */
-    let page: StringBuilder = {};
+    /** Where ctx.render writes a template (output is then a view of it); made the first time. */
+    let page: StringBuilder? = null;
     /** The answer, when it is bytes (ctx.bytes). */
     let binary: byte[*] = [];
     let isBinary: bool = false;
@@ -678,9 +678,10 @@ public class Context {
     function render(t: Template): void {
         self.isBinary = false;
         self.contentType = "text/html; charset=utf-8";
-        self.page.clear();
-        t.render(self.page);
-        self.output = self.page.toString();
+        if (self.page == null) { self.page = {}; }
+        self.page!.clear();
+        t.render(self.page!);
+        self.output = self.page!.toString();
     }
 
     /** Answers with JSON. */
@@ -824,7 +825,7 @@ class Server implements TcpHandler {
  */
 class Input {
     let client: Connection;
-    let chunk: byte[*] = buffer(16384);
+    let chunk: byte[*] = buffer(8192);
     let length: int32 = 0;              // the bytes of chunk that were read
     let buf: byte[*] = [];
     let slow: bool = false;             // the bytes are in buf, not in chunk
