@@ -451,6 +451,13 @@ r.get("/profile", (ctx: Context) -> { ctx.render(Profile.Page { user: user, post
 r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts: posts }); });   // el fragmento solo
 ```
 
+Para tener el HTML como texto (un correo, un archivo, una prueba), cada módulo tiene también
+`html(parámetros)`, y cada fragmento el suyo (`postListHtml(posts)`):
+
+```larimar
+mail.send(user.email, "Bienvenido", Welcome.html(user));
+```
+
 ### Las etiquetas
 
 | Etiqueta | Qué hace |
@@ -462,7 +469,7 @@ r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts:
 | `{#for p in posts}` ... `{/for}` | un bucle (también `{#for i, p in posts}`) |
 | `{#include base}` ... `{/include}` | `base` como layout: `{#title}...{/title}` llena su `{#insert title}`, el resto su `{#insert /}` |
 | `{#insert nombre}por defecto{/insert}` | en un layout: dónde va una sección, y qué va cuando no se da |
-| `{#fragment id=list}` ... `{/fragment}` | una parte que también se pinta sola (`listPage`), con solo los parámetros que usa |
+| `{#fragment id=list}` ... `{/fragment}` | una parte que también se pinta sola (`listHtml`), con solo los parámetros que usa |
 | `{! comentario !}` | nada |
 | `{| texto |}` | el texto tal cual, llaves incluidas |
 | `{/}` | cierra el último bloque |

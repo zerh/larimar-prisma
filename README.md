@@ -443,14 +443,14 @@ r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts:
 | `{#for p in posts}` ... `{/for}` | a loop (also `{#for i, p in posts}`) |
 | `{#include base}` ... `{/include}` | uses `base` as layout: `{#title}...{/title}` fills its `{#insert title}`, the rest its `{#insert /}` |
 | `{#insert name}default{/insert}` | in a layout: where a section goes, with what goes when none is given |
-| `{#fragment id=list}` ... `{/fragment}` | a part that is also rendered alone: `listPage(...)`, with only the parameters it uses; `rendered=false` leaves it out of the page |
+| `{#fragment id=list}` ... `{/fragment}` | a part that is also rendered alone: `listHtml(...)`, with only the parameters it uses; `rendered=false` leaves it out of the page |
 | `{! comment !}` | nothing |
 | `{| text |}` | the text as it is, braces included |
 | `{/}` | closes the last block |
 
 Each module has a class `Page` whose fields are the parameters, for `ctx.render(Profile.Page { ... })`, and
-one for each fragment, named after it (`PostList`). It also has `page(params): String`, the HTML as text
-(for an email, say), and `render(out, params)`, and the same pair for each fragment (`postListPage`,
+one for each fragment, named after it (`PostList`). It also has `html(params): String`, the HTML as text
+(for an email, say), and `render(out, params)`, and the same pair for each fragment (`postListHtml`,
 `postList`). A `{` followed by a space or a line break, or by `name:`, is text, so
 CSS and JavaScript need nothing special. A line with only a block tag or a comment leaves no empty line.
 The generated code has `// templates/profile.html:7` above each expression, to find what an error of the

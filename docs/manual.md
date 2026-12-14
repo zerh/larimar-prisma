@@ -451,6 +451,13 @@ r.get("/profile", (ctx: Context) -> { ctx.render(Profile.Page { user: user, post
 r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts: posts }); });   // the fragment alone
 ```
 
+To have the HTML as text instead (a mail, a file, a test), each module also has `html(params)`, and each
+fragment its own (`postListHtml(posts)`):
+
+```larimar
+mail.send(user.email, "Welcome", Welcome.html(user));
+```
+
 ### The tags
 
 | Tag | What it does |
@@ -462,7 +469,7 @@ r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts:
 | `{#for p in posts}` ... `{/for}` | a loop (also `{#for i, p in posts}`) |
 | `{#include base}` ... `{/include}` | `base` as layout: `{#title}...{/title}` fills its `{#insert title}`, the rest its `{#insert /}` |
 | `{#insert name}default{/insert}` | in a layout: where a section goes, and what goes when none is given |
-| `{#fragment id=list}` ... `{/fragment}` | a part also rendered alone (`listPage`), with only the parameters it uses |
+| `{#fragment id=list}` ... `{/fragment}` | a part also rendered alone (`listHtml`), with only the parameters it uses |
 | `{! comment !}` | nothing |
 | `{| text |}` | the text as it is, braces included |
 | `{/}` | closes the last block |

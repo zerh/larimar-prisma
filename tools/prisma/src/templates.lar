@@ -2,7 +2,7 @@
 //
 // Each templates/<path>.html becomes src/templates/<path>.lar (module templates.<path>), with
 //   render(prismaOut: StringBuilder, <params>)   writes it in a StringBuilder
-//   page(<params>): String                       gives it as text (for ctx.html)
+//   html(<params>): String                       gives it as text (a mail, a file, a test)
 // and one pair like that for each fragment. The compiler then checks the expressions and their types.
 
 import std.io { IoError };
@@ -322,7 +322,7 @@ class Writer {
             self.line(0, "}");
             self.line(0, "");
             self.line(0, "/** The fragment ${id} of ${self.file}, as text. */");
-            self.line(0, "public function ${id}Page(${fs.length > 0 ? fs.substring(2) : ""}): String {");
+            self.line(0, "public function ${id}Html(${fs.length > 0 ? fs.substring(2) : ""}): String {");
             self.line(1, "let prismaOut: StringBuilder = {};");
             self.line(1, "${id}(prismaOut${fc});");
             self.line(1, "return prismaOut.toString().clone();");
@@ -490,7 +490,7 @@ function larimarOf(t: Template, all: Template[], prefix: String): String throws 
     w.line(0, "}");
     w.line(0, "");
     w.line(0, "/** ${t.file}, as text. */");
-    w.line(0, "public function page(${sig.length > 0 ? sig.substring(2) : ""}): String {");
+    w.line(0, "public function html(${sig.length > 0 ? sig.substring(2) : ""}): String {");
     w.line(1, "let prismaOut: StringBuilder = {};");
     w.line(1, "render(prismaOut${call});");
     w.line(1, "return prismaOut.toString().clone();");
