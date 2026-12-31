@@ -139,10 +139,11 @@ public synchronized class Live {
 }
 
 /**
- * A few short texts in one block of bytes that is used again and again: each connection that comes takes the
- * place of one that left, so what it keeps cannot be texts of their own, which would stay for ever.
+ * A few short texts in one block of bytes that is used again and again. A thread that lives as long as the
+ * program cannot keep texts of their own for what comes and goes: they would stay for ever. It is a list (add,
+ * find, cut) or, two by two, names with their values (set, get).
  */
-class Words {
+public class Words {
     let bytes: Bytes = {};
 
     function add(text: String): void {
@@ -179,6 +180,30 @@ class Words {
 
     /** Takes out what goes from `at` to `to`. */
     function cut(at: int32, to: int32): void { self.bytes.cut(at, to); }
+
+    /** Where they end: one after another from 0, with next(at), until here. */
+    function end(): int32 { return self.bytes.count(); }
+
+    /** Gives a value to a name. */
+    function set(name: String, value: String): void {
+        self.remove(name);
+        self.add(name);
+        self.add(value);
+    }
+
+    /** The value of a name, or null. */
+    function get(name: String): String? {
+        let at: int32 = self.find(name, 2);
+        return at < 0 ? null : self.text(self.next(at));
+    }
+
+    /** Takes out a name with its value; false if it was not there. */
+    function remove(name: String): bool {
+        let at: int32 = self.find(name, 2);
+        if (at < 0) { return false; }
+        self.cut(at, self.next(self.next(at)));
+        return true;
+    }
 
     function clear(): void { self.bytes.clear(); }
 }
@@ -278,17 +303,12 @@ public class Socket {
 
     /** Keeps something of this connection while it lasts: who they are, say. */
     function set(name: String, value: String): void {
-        let notes: Words = self.link.notes;
-        let at: int32 = notes.find(name, 2);
-        if (at >= 0) { notes.cut(at, notes.next(notes.next(at))); }
-        notes.add(name);
-        notes.add(value);
+        self.link.notes.set(name, value);
     }
 
     /** What set() kept, or null. */
     function get(name: String): String? {
-        let at: int32 = self.link.notes.find(name, 2);
-        return at < 0 ? null : self.link.notes.text(self.link.notes.next(at));
+        return self.link.notes.get(name);
     }
 
     /** Ends the connection. The code is 1000 (all was well), or one of yours from 4000 to 4999. */
