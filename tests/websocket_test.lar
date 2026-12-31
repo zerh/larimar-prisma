@@ -1,0 +1,188 @@
+// WebSockets: the frames of the protocol, and a connection from the handshake to the close.
+import prisma;
+import prisma { Router, Context };
+import prisma.sockets { SocketHandler, Socket, Live };
+import prisma.websocket { Bytes, Frame, SocketProblem, acceptKey, closeCode, isText, TEXT, PING, CLOSE };
+import std.net { TcpSocket, TcpListener, StopSignal, NetError };
+import std.io { IoError, buffer };
+import std.time as Time;
+import std.test { check, checkInt, checkText };
+
+/** A frame of a client: with a mask, as the RFC asks. */
+function masked(first: int32, text: String): Bytes {
+    let mask: byte[4] = [0x37, 0xFA, 0x21, 0x3D];
+    let b: Bytes = {};
+    b.addNumber(first, 1);
+    b.addNumber(0x80 | text.length, 1);
+    b.add(mask);
+    for (i, c in text) { b.list.push(c ^ mask[i & 3]); }
+    return b;
+}
+
+/** The code it is refused with, or 0. */
+function refused(b: Bytes): int32 {
+    try {
+        b.frameAt(0, 100);
+    } catch (SocketProblem p) {
+        return switch (p) { case Broken { code, why } -> code; };
+    }
+    return 0;
+}
+
+test function answersTheHandshake(): void {
+    checkText("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", acceptKey("dGhlIHNhbXBsZSBub25jZQ==") ?? "");      // the one of the RFC
+    check(acceptKey("abc") == null && acceptKey("") == null, "not 16 bytes");
+}
+
+test function readsAFrameThatComesInParts(): void {
+    let whole: Bytes = masked(0x81, "Hello");
+    checkInt(0x7F, whole.list[6] as int32);                      // the example of the RFC: 7f 9f 4d 51 58
+    let b: Bytes = {};
+    try {
+        for (c in whole.list) {
+            check(!b.frameAt(0, 100).whole, "not yet");
+            b.list.push(c);
+        }
+        let f: Frame = b.frameAt(0, 100);
+        check(f.whole && f.last && f.kind == TEXT, "a whole text");
+        checkText("Hello", b.text(f.start, f.end()));
+    } catch (SocketProblem p) { check(false, "refused"); }
+}
+
+test function refusesWhatAClientMayNotSend(): void {
+    let bare: Bytes = {};
+    bare.addFrame(TEXT, "x".bytes());
+    checkInt(1002, refused(bare));                               // without a mask
+    checkInt(1002, refused(masked(0xC1, "x")));                  // a reserved bit
+    checkInt(1002, refused(masked(0x83, "x")));                  // a kind that does not exist
+    checkInt(1002, refused(masked(0x09, "x")));                  // a ping in parts
+    checkInt(1009, refused(masked(0x81, "x".repeat(101))));      // longer than what is accepted
+    checkInt(0, refused(masked(0x81, "x".repeat(100))));
+}
+
+test function writesTheLengthInItsThreeSizes(): void {
+    let b: Bytes = {};
+    b.addFrame(TEXT, "x".repeat(125).bytes());
+    checkInt(125, b.list[1] as int32);
+    b.clear();
+    b.addFrame(TEXT, "x".repeat(300).bytes());
+    checkInt(126, b.list[1] as int32);
+    checkInt(300, (b.list[2] as int32) * 256 + (b.list[3] as int32));
+    b.clear();
+    b.addFrame(TEXT, "x".repeat(70000).bytes());
+    checkInt(127, b.list[1] as int32);
+    checkInt(70010, b.count());
+}
+
+test function aReasonIsCutBetweenLetters(): void {
+    let b: Bytes = {};
+    b.addClose(4000, "ñ".repeat(100));
+    checkInt(2 + 2 + 122, b.count());                            // 123 bytes would cut the last one
+    check(isText(b.list, 4, b.count()), "still UTF-8");
+}
+
+test function knowsUtf8(): void {
+    let good: String = "ñandú 😀 日本";
+    check(isText(good.bytes(), 0, good.length), "it is");
+    check(!isText([0xC0, 0x80], 0, 2), "longer than needed");
+    check(!isText([0xED, 0xA0, 0x80], 0, 3), "a surrogate");
+    check(!isText([0xF4, 0x90, 0x80, 0x80], 0, 4), "past the last one");
+    check(!isText([0xE2, 0x82], 0, 2), "cut");
+}
+
+test function knowsWhichCodesCanBeSent(): void {
+    try {
+        checkInt(1005, closeCode([], 0, 0));
+        checkInt(1000, closeCode([3, 232], 0, 2));
+    } catch (SocketProblem p) { check(false, "refused"); }
+    let refusals: int32 = 0;
+    try { closeCode([3, 237], 0, 2); } catch (SocketProblem p) { refusals += 1; }       // 1005 is never sent
+    try { closeCode([3], 0, 1); } catch (SocketProblem p) { refusals += 1; }
+    checkInt(2, refusals);
+}
+
+class Echo implements SocketHandler {
+    override function opened(s: Socket): void {
+        s.join(s.param("room"));
+        s.set("name", "first");
+        s.set("name", "ana");                                    // the second one stays
+        s.send("hello ${s.get("name")!} ${s.get("other") ?? "-"} ${s.count("cafe")}");
+    }
+    override function received(s: Socket, text: String): void {
+        if (text == "leave") {
+            s.leave("cafe");
+            s.send("in ${s.isIn("cafe")}");
+            return;
+        }
+        s.toRoom("cafe", text);
+    }
+    override function closed(s: Socket): void {}
+}
+
+/** Reads until that text arrives; false if it does not. */
+function hears(from: TcpSocket, wanted: String): bool {
+    let got: Bytes = {};
+    let chunk: byte[*] = buffer(4096);
+    try {
+        while (!got.text(0, got.count()).contains(wanted)) {
+            let n: int32 = from.read(chunk);
+            if (n == 0) { return false; }
+            for (i in 0..n) { got.list.push(chunk[i]); }
+        }
+    } catch (IoError e) { return false; }
+    return true;
+}
+
+let quit: StopSignal in default = {};
+let live: Live in default = {};
+
+test function talksWithAClient(): void throws NetError {
+    let probe: TcpListener = TcpListener.bind("127.0.0.1", 0);
+    let port: int32 = probe.port();
+    try { probe.close(); } catch (IoError e) {}
+    let server: Thread = {
+        run: () -> {
+            try {
+                prisma.start({
+                    port: port, stop: quit, live: live, maxSockets: 1,
+                    routes: (r: Router) -> {
+                        r.socket("/rooms/:room", Echo {});
+                        r.before("/rooms/closed", (ctx: Context) -> { ctx.status(401); ctx.halt(); });
+                    }
+                });
+            } catch (NetError e) {}
+        }
+    };
+    server.start();
+    Time.sleep(200);
+    let ask: String = " HTTP/1.1\r\nHost: a\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+    let client: TcpSocket = TcpSocket.connect("127.0.0.1", port);
+    client.setTimeout(3000);
+    try {
+        client.writeText("GET /rooms/closed${ask}\r\n");
+        check(hears(client, "401"), "a before refuses it");
+        client.writeText("GET /rooms/cafe${ask}Origin: https://other.com\r\n\r\n");
+        check(hears(client, "403"), "not from another site");
+        client.writeText("GET /rooms/cafe${ask}\r\n");
+        check(hears(client, "hello ana - 1"), "it is in the room");
+
+        let second: TcpSocket = TcpSocket.connect("127.0.0.1", port);
+        second.setTimeout(3000);
+        second.writeText("GET /rooms/cafe${ask}\r\n");
+        check(hears(second, "503"), "there is only room for one");
+        checkInt(1, live.connected());
+
+        client.write(masked(0x81, "to the room").list);
+        check(hears(client, "to the room"), "what it said");
+        live.send("cafe", "from another thread");
+        check(hears(client, "from another thread"), "what the server said");
+        client.write(masked(0x80 | PING, "are you?").list);
+        check(hears(client, "are you?"), "a pong with the same");
+        client.write(masked(0x81, "leave").list);
+        check(hears(client, "in false"), "it left the room");
+        client.write(masked(0x80 | CLOSE, "").list);
+        checkInt(1, client.read(buffer(1)));                     // the close of the other side
+    } catch (IoError e) { check(false, "an error of the connection"); }
+    quit.stop();
+    server.join();
+}

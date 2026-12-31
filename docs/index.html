@@ -171,7 +171,7 @@ prisma.start({
           <div class="step"><code>larimar prisma new my-app</code><span data-t="s3">a project</span></div>
           <div class="step"><code>cd my-app &amp;&amp; larimar prisma dev</code><span data-t="s4">runs, and again on save</span></div>
         </div>
-        <p class="note" data-t-html="needs">Needs <a href="https://zerh.github.io/larimar/">Larimar</a> 2.3.0 or later.</p>
+        <p class="note" data-t-html="needs">Needs <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 or later.</p>
       </div>
     </section>
 
@@ -185,6 +185,7 @@ prisma.start({
           <div><dt data-t="a4">Filters and error pages</dt><dd data-t-html="b4"><code>before</code> with <code>halt()</code>, <code>after</code>, and a page of its own for each status.</dd></div>
           <div><dt data-t="a5">A strict HTTP/1.1 parser</dt><dd data-t="b5">It refuses what opens request smuggling instead of guessing. Keep-alive without holding a thread.</dd></div>
           <div><dt data-t="a6">Development that restarts</dt><dd data-t-html="b6"><code>larimar prisma dev</code> builds and runs again when you save; a failed build keeps the server that runs.</dd></div>
+          <div><dt data-t="a7">WebSockets</dt><dd data-t-html="b7">Rooms, limits and only your own pages. One thread keeps thousands of open connections.</dd></div>
         </dl>
       </div>
     </section>
@@ -210,7 +211,7 @@ prisma.start({
         lead: 'Rutas con lambdas o controllers, plantillas revisadas por el compilador, formularios, sesiones y archivos estáticos. Al estilo de Javalin, compilado a código nativo.',
         start: 'Empezar', read: 'Leer el manual', 'h-start': 'Empezar',
         s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar',
-        needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.3.0 o posterior.',
+        needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior.',
         'h-has': 'Qué trae',
         a1: 'Rutas y controllers', b1: '<code>get</code>, <code>post</code>, parámetros en la ruta, y clases cuyos métodos son rutas, bajo un prefijo.',
         a2: 'Plantillas tipadas', b2: 'Escritas como Qute y convertidas a Larimar: el compilador las revisa. Layouts y fragmentos para htmx.',
@@ -218,6 +219,7 @@ prisma.start({
         a4: 'Filtros y páginas de error', b4: '<code>before</code> con <code>halt()</code>, <code>after</code>, y una página propia para cada código.',
         a5: 'Un parser HTTP/1.1 estricto', b5: 'Rechaza lo que abre el request smuggling en vez de adivinar. Keep-alive sin ocupar un hilo.',
         a6: 'Desarrollo que se reinicia', b6: '<code>larimar prisma dev</code> compila y vuelve a correr al guardar; si falla, sigue el servidor que corría.',
+        a7: 'WebSockets', b7: 'Salas, límites y solo tus propias páginas. Un hilo mantiene miles de conexiones abiertas.',
         foot: 'Prisma, de la familia Larimar.'
       };
       var EN = {};

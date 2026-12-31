@@ -10,7 +10,7 @@ Este manual también está [en inglés](manual.md).
 
 ### Qué hace falta
 
-[Larimar](https://zerh.github.io/larimar/) 2.3.0 o posterior, y el repositorio de Prisma:
+[Larimar](https://zerh.github.io/larimar/) 2.5.0 o posterior, y el repositorio de Prisma:
 
 ```sh
 git clone https://github.com/zerh/larimar-prisma
@@ -292,7 +292,7 @@ Un panic (un índice fuera de rango, `!` sobre null) en un handler termina esa p
 Prisma la responde con un 500, el mensaje del panic va a la salida de errores, lo que la petición creó en
 su propia memoria se libera, y el servidor sigue con las demás. Un panic sigue siendo un error que hay que
 corregir: mira la salida de errores. (Con tcc, un panic sigue terminando el programa: córrelo bajo algo que
-lo vuelva a arrancar, capítulo 11.)
+lo vuelva a arrancar, capítulo 12.)
 
 ## 7. Formularios, archivos subidos y cookies
 
@@ -543,7 +543,99 @@ function main(): int32 {
 }
 ```
 
-## 11. Producción
+## 11. WebSockets
+
+Un WebSocket es una conexión que se queda abierta: el navegador y el servidor se mandan textos cuando quieren.
+Es para lo que cambia delante de la persona: un chat, un juego, un tablero. `r.socket` le da los de una ruta a una
+clase que implementa `SocketHandler`:
+
+```larimar
+import prisma.sockets { SocketHandler, Socket };
+
+class Chat implements SocketHandler {
+    override function opened(s: Socket): void {
+        s.join(s.param("room"));
+        s.set("name", s.request().query("name") ?? "alguien");
+    }
+
+    override function received(s: Socket, text: String): void {
+        s.toRoom(s.param("room"), "${s.get("name")!}: ${text}");
+    }
+
+    override function closed(s: Socket): void { s.toRoom(s.param("room"), "${s.get("name")!} se fue"); }
+}
+
+r.socket("/chat/:room", Chat {});
+```
+
+```js
+const socket = new WebSocket("wss://example.com/chat/cafe?name=ana");
+socket.onmessage = (e) => { line.textContent = e.data; };      // como texto, nunca como HTML
+socket.send("hola");
+```
+
+Hay uno completo en `examples/chat`, con su página.
+
+- **Todos corren en un solo hilo**, aparte de los que atienden peticiones, así que lo que guarde tu clase no
+  necesita candado. Por lo mismo, lo que tarda (una base de datos, otro servidor) detendría a todos: hazlo en otro
+  hilo, y manda la respuesta con un `Live`.
+- **Un `Socket` es solo para esa llamada.** Lo que quieras recordar de cada uno va en `s.set(nombre, valor)`, y
+  `s.get(nombre)` lo devuelve mientras dure la conexión.
+- **Salas:** `join`, `leave`, `isIn`, `count(sala)`, `toRoom(sala, texto)` y `toOthers(sala, texto)`, que es lo
+  mismo sin quien habla. Una sala existe mientras haya alguien en ella.
+- `s.request()` es la petición con que empezó: su query, sus cookies y su sesión. `s.close(4000, "por qué")` la
+  termina (1000, o un código tuyo de 4000 a 4999).
+- Solo textos, por ahora: un mensaje binario cierra la conexión (1003).
+
+### Desde el resto del servidor
+
+```larimar
+import prisma.sockets { Live };
+
+let live: Live in default = {};                                // en la memoria por defecto: todos los hilos lo ven
+
+prisma.start({
+    live: live,
+    routes: (r: Router) -> {
+        r.post("/news/:room", (ctx: Context) -> {
+            live.send(ctx.param("room"), ctx.bodyText());
+            ctx.text("${live.connected()}");                   // cuántos hay conectados
+        });
+    }
+});
+```
+
+`live.send` se puede llamar desde cualquier hilo: una petición, o uno tuyo que escucha otra cosa.
+
+### Quién puede abrir uno
+
+- Los `before` de la ruta corren primero, como en cualquiera: uno que llama a `ctx.halt()` lo rechaza, con su
+  respuesta.
+- **Solo las páginas del mismo host.** Cualquier página de internet podría abrir uno, y el navegador mandaría con
+  él las cookies de la persona. Para otras, `origins: "https://app.example.com"` en `prisma.start` (con comas), o
+  `"*"` para todas. Un programa que no es un navegador no manda `Origin`, y entra: revisa quién es.
+
+### Límites
+
+| Campo de `prisma.start` | |
+|---|---|
+| `maxSockets` (10000) | cuántos a la vez; a uno más se le responde 503. El sistema también tiene su límite: `LimitNOFILE` en systemd |
+| `maxMessage` (64 KB) | el mensaje más largo; si se pasa, la conexión se cierra con 1009 |
+| `maxPending` (256 KB) | lo que espera por un cliente que no lee; si se pasa, la conexión termina |
+
+A una conexión callada se le pregunta cada 30 segundos si sigue ahí, y termina tras 75 sin una palabra. El
+navegador no vuelve por sí solo: la página de `examples/chat` enseña cómo.
+
+**Con TLS, pon un proxy delante.** Los WebSockets todavía no funcionan con el `tls` de Prisma (501). Con Caddy es
+una línea, y no hay que decir nada más:
+
+```
+example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+## 12. Producción
 
 ### Detener el servidor
 
@@ -588,7 +680,7 @@ Se atienden `threads` peticiones a la vez; las conexiones que esperan entre peti
 esperan sin un hilo. Cada hilo tiene una pila de `stackSize` (64 KB): 1000 hilos reservan unos 64 MB. Una
 recursión profunda, o arreglos fijos grandes en variables locales, necesitan más.
 
-## 12. Seguridad
+## 13. Seguridad
 
 Lo que hace Prisma:
 
@@ -610,7 +702,7 @@ Lo que es de la aplicación:
 - Nunca usar el `filename` de un archivo subido como ruta.
 - Mantener `secret` fuera del código.
 
-## 13. Referencia
+## 14. Referencia
 
 ### `prisma`
 
@@ -618,7 +710,7 @@ Lo que es de la aplicación:
 |---|---|
 | `start(app: Prisma in default)` | escucha y atiende (capítulo 2) |
 | `Prisma` | los campos del servidor |
-| `Router` | `get`, `post`, `put`, `patch`, `delete`, `before`, `after`, `error`, `controller`, `path`, `staticFiles`, `csrf`, `maxFile` |
+| `Router` | `get`, `post`, `put`, `patch`, `delete`, `before`, `after`, `error`, `controller`, `path`, `staticFiles`, `socket`, `csrf`, `maxFile` |
 | `Controller` | `routes(r: Router in self)` |
 | `Template` | `render(out: StringBuilder)`: lo que implementan las clases de las plantillas |
 | `Context` | capítulo 5 |
@@ -626,6 +718,14 @@ Lo que es de la aplicación:
 | `escapeHtml(s)` | `&`, `<`, `>`, `"` y `'` como entidades |
 | `contentTypeOf(ruta)` | el Content-Type de un archivo por su extensión |
 | `joinPath(prefijo, ruta)` | una ruta bajo un prefijo |
+
+### `prisma.sockets`
+
+| | |
+|---|---|
+| `SocketHandler` | `opened(s)`, `received(s, text)`, `closed(s)` (capítulo 11) |
+| `Socket` | `send`, `join`, `leave`, `isIn`, `count`, `toRoom`, `toOthers`, `set`, `get`, `param`, `request`, `close` |
+| `Live` | `send(sala, texto)` y `connected()`, desde cualquier hilo |
 
 ### `prisma.http`
 
@@ -640,4 +740,4 @@ Lo que es de la aplicación:
 
 Una base de datos (librerías aparte: `larimar-sqlite`, `larimar-postgres`...), `Last-Modified`/`ETag` y
 304 para los archivos estáticos, el encabezado `Date`, un log de acceso, CORS, envío de archivos grandes
-por partes, WebSockets y SSE, HTTP/2.
+por partes, SSE, HTTP/2.

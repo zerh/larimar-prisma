@@ -1,0 +1,6 @@
+[project]
+name = "chat"
+main = "src/main.lar"
+
+[dependencies]
+prisma = "../.."

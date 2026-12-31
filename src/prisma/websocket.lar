@@ -1,0 +1,159 @@
+// prisma.websocket: the protocol of WebSocket (RFC 6455), without a connection: the answer to its handshake,
+// the frames that arrive and the ones that are sent. prisma.sockets keeps the connections and uses this.
+
+import std.crypto as Crypto;
+import std.encoding.base64 as Base64;
+
+/** Why a connection has to close: the code of RFC 6455 (section 7.4.1) and the reason, which the client reads. */
+public enum SocketProblem { Broken(code: int32, why: String) }
+
+public let TEXT: int32 = 1;
+public let BINARY: int32 = 2;
+public let CLOSE: int32 = 8;
+public let PING: int32 = 9;
+public let PONG: int32 = 10;
+
+/** Where a frame is in the bytes that arrived. */
+public struct Frame {
+    /** False: only a part of it is here yet, and the rest does not count. */
+    let whole: bool = false;
+    /** The last one of its message. */
+    let last: bool = false;
+    /** What it is: TEXT, CLOSE... or 0, the continuation of the one before. */
+    let kind: int32 = 0;
+    /** Where its data begins, and how many bytes it is. */
+    let start: int32 = 0;
+    let length: int32 = 0;
+
+    /** Where the next one begins. */
+    function end(): int32 { return self.start + self.length; }
+}
+
+/** The Sec-WebSocket-Accept of a Sec-WebSocket-Key, or null when it is not one (16 bytes in Base64). */
+public function acceptKey(key: String): String? {
+    let bytes: byte[*]? = Base64.decode(key.trim());
+    if (bytes == null || bytes!.length != 16) { return null; }
+    return Base64.encode(Crypto.sha1("${key.trim()}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".bytes()));
+}
+
+/** A list of bytes that is used again and again: what arrives and is not read yet, or what is still to be sent. */
+public class Bytes {
+    let list: byte[*] = [];
+
+    function count(): int32 { return self.list.length; }
+
+    function add(bytes: byte[]): void { for (b in bytes) { self.list.push(b); } }
+
+    /** A number of `size` bytes, the most significant first. */
+    function addNumber(n: int32, size: int32): void {
+        let i: int32 = size - 1;
+        while (i >= 0) {
+            self.list.push((n >> (8 * i) & 0xFF) as byte);
+            i -= 1;
+        }
+    }
+
+    /** Takes out the ones from `at` to `to`. */
+    function cut(at: int32, to: int32): void {
+        let gone: int32 = to - at;
+        if (gone == 0) { return; }
+        for (i in to..self.list.length) { self.list[i - gone] = self.list[i]; }
+        for (i in 0..gone) { self.list.pop(); }
+    }
+
+    function clear(): void { self.list.clear(); }
+
+    /** The ones from `from` to `to`, as a text. */
+    function text(from: int32, to: int32): String { return stringOfRange(self.list, from, to); }
+
+    /**
+     * Finds the frame that begins at `from`, and takes the mask off its data, in place, once it is whole. What
+     * a client may not send is refused: a frame without a mask, longer than `max`, with bits nobody agreed on,
+     * or a control frame (close, ping, pong) in parts.
+     */
+    function frameAt(from: int32, max: int32): Frame throws SocketProblem {
+        let here: int32 = self.list.length - from;
+        if (here < 2) { return Frame {}; }
+        let first: int32 = self.list[from] as int32;
+        let second: int32 = self.list[from + 1] as int32;
+        let last: bool = first & 0x80 != 0;
+        let kind: int32 = first & 0x0F;
+        if (first & 0x70 != 0) { throw SocketProblem.Broken(1002, "reserved bits"); }
+        if ((kind > BINARY && kind < CLOSE) || kind > PONG) { throw SocketProblem.Broken(1002, "an unknown frame"); }
+        if (second & 0x80 == 0) { throw SocketProblem.Broken(1002, "a frame without a mask"); }
+        let short: int32 = second & 0x7F;
+        if (kind >= CLOSE && (!last || short > 125)) { throw SocketProblem.Broken(1002, "a control frame too long"); }
+        let extra: int32 = short == 126 ? 2 : short == 127 ? 8 : 0;
+        if (here < 2 + extra) { return Frame {}; }
+        let length: int64 = extra == 0 ? short as int64 : 0;
+        for (i in 0..extra) {
+            length = length * 256 + (self.list[from + 2 + i] as int64);
+            if (length > max as int64) { throw SocketProblem.Broken(1009, "a message too long"); }
+        }
+        if (length > max as int64) { throw SocketProblem.Broken(1009, "a message too long"); }
+        let mask: int32 = from + 2 + extra;
+        let start: int32 = mask + 4;
+        let n: int32 = length as int32;
+        if (self.list.length - start < n) { return Frame {}; }
+        for (i in 0..n) { self.list[start + i] = self.list[start + i] ^ self.list[mask + (i & 3)]; }
+        return Frame { whole: true, last: last, kind: kind, start: start, length: n };
+    }
+
+    /** Adds a frame with that data. A server sends its frames whole and without a mask. */
+    function addFrame(kind: int32, data: byte[]): void {
+        let n: int32 = data.length;
+        self.list.push((0x80 | kind) as byte);
+        if (n < 126) {
+            self.list.push(n as byte);
+        } else if (n < 65536) {
+            self.list.push(126 as byte);
+            self.addNumber(n, 2);
+        } else {
+            self.list.push(127 as byte);
+            self.addNumber(0, 4);
+            self.addNumber(n, 4);
+        }
+        self.add(data);
+    }
+
+    /** Adds a close frame. The reason is cut to what fits in a control frame. */
+    function addClose(code: int32, why: String): void {
+        let data: Bytes = {};
+        data.addNumber(code, 2);
+        data.add(why.bytes());
+        // Never in the middle of a letter: the client would refuse it.
+        let end: int32 = data.count() < 125 ? data.count() : 125;
+        while (!isText(data.list, 2, end)) { end -= 1; }
+        data.cut(end, data.count());
+        self.addFrame(CLOSE, data.list);
+    }
+}
+
+/** The code of a close frame's data: 1005 (none) when it is empty. Refuses one that cannot be sent. */
+public function closeCode(bytes: byte[], start: int32, length: int32): int32 throws SocketProblem {
+    if (length == 0) { return 1005; }
+    let code: int32 = length < 2 ? 0 : (bytes[start] as int32) * 256 + (bytes[start + 1] as int32);
+    let known: bool = (code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1011) || (code >= 3000 && code <= 4999);
+    if (!known) { throw SocketProblem.Broken(1002, "a bad close"); }
+    if (!isText(bytes, start + 2, start + length)) { throw SocketProblem.Broken(1007, "not UTF-8"); }
+    return code;
+}
+
+/** Whether the bytes from `from` to `to` are UTF-8 (RFC 3629): nothing cut, longer than needed, or a surrogate. */
+public function isText(bytes: byte[], from: int32, to: int32): bool {
+    let i: int32 = from;
+    while (i < to) {
+        let b: int32 = bytes[i] as int32;
+        i += 1;
+        if (b < 0x80) { continue; }
+        let more: int32 = b >= 0xC2 && b <= 0xDF ? 1 : b >= 0xE0 && b <= 0xEF ? 2 : b >= 0xF0 && b <= 0xF4 ? 3 : 0;
+        if (more == 0 || i + more > to) { return false; }
+        let next: int32 = bytes[i] as int32;
+        let low: int32 = b == 0xE0 ? 0xA0 : b == 0xF0 ? 0x90 : 0x80;
+        let high: int32 = b == 0xED ? 0x9F : b == 0xF4 ? 0x8F : 0xBF;
+        if (next < low || next > high) { return false; }
+        for (k in 1..more) { if ((bytes[i + k] as int32) & 0xC0 != 0x80) { return false; } }
+        i += more;
+    }
+    return true;
+}

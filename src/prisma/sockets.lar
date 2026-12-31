@@ -1,0 +1,598 @@
+// prisma.sockets: the WebSockets of a server. One thread keeps all of them: it hears who speaks, calls the
+// SocketHandler of their route and sends what is left to send, without ever waiting for a slow client. A
+// thread that serves requests answers the handshake and gives the connection to that one, through Live.
+
+import std.net { TcpSocket, EventLoop, Waker };
+import std.io { IoError, buffer };
+import std.time as Time;
+import prisma { Router, Context, SocketRoute, Setup };
+import prisma.http { HttpProblem };
+import prisma.websocket { Bytes, Frame, SocketProblem, closeCode, isText, TEXT, BINARY, CLOSE, PING, PONG };
+
+/**
+ * What answers the WebSockets of a route: r.socket("/chat/:room", Chat {}). All of it runs in one thread, so
+ * what the class keeps needs no lock, and what takes long (a database, another server) stops the others.
+ */
+public interface SocketHandler {
+    /** Someone connected. */
+    function opened(s: Socket): void;
+    /** They sent a text. */
+    function received(s: Socket, text: String): void;
+    /** They left: they are still in their rooms, and nothing else reaches them. */
+    function closed(s: Socket): void;
+}
+
+/** How often a quiet connection is asked if it is there, and after how long without an answer it is closed (ms). */
+let ASK_AFTER: int64 = 30000;
+let GONE_AFTER: int64 = 75000;
+/** How long a client has to answer a close (ms). */
+let CLOSE_WAIT: int64 = 5000;
+/** How much of what was already sent stays before it is taken out. */
+let CHUNK: int32 = 16 * 1024;
+
+/** What Live keeps for the thread of the sockets: a connection (its number is not -1), or a text for a room. */
+struct Letter {
+    let any: bool = false;
+    let number: int64 = -1;
+    /** The head of its request, or the name of the room. */
+    let first: String = "";
+    /** What it sent after the head, or the text. */
+    let second: String = "";
+}
+
+/**
+ * The WebSockets of a server, for its other threads: live.send(room, text) reaches everyone in that room.
+ * Create it in the default memory and give it to prisma.start:
+ *
+ *   let live: Live in default = {};
+ *   prisma.start({ live: live, routes: ... });
+ */
+public synchronized class Live {
+    let bell: Waker = {};
+    /** The letters, one after another: their space is used again. */
+    let letters: byte[*] = [];
+    let read: int32 = 0;
+    let count: int32 = 0;
+    let running: bool = false;
+    let ended: bool = false;
+
+    /** Sends a text to everyone in a room, from any thread. Without anyone there, nothing happens. */
+    function send(room: String, text: String): void {
+        if (!self.running || self.count == 0) { return; }
+        self.put(-1, room, text);
+    }
+
+    /** How many are connected now. */
+    function connected(): int32 { return self.count; }
+
+    // ---- for the threads of the server ----
+
+    function open(): void { self.bell.open(); }
+    /** What its loop watches, to know at once that there is something. */
+    function number(): int64 { return self.bell.number(); }
+    function drain(): void { self.bell.drain(); }
+
+    /** The thread of the sockets is here. */
+    function start(): void { self.running = true; }
+
+    /** A new connection. False if there are too many, or the server is ending: it stays with whoever has it. */
+    function arrive(number: int64, head: String, rest: String, most: int32): bool {
+        if (self.ended || self.count >= most) { return false; }
+        self.count += 1;
+        self.put(number, head, rest);
+        return true;
+    }
+
+    function hasRoom(most: int32): bool { return !self.ended && self.count < most; }
+
+    function left(): void { self.count -= 1; }
+
+    function finish(): void {
+        self.ended = true;
+        self.bell.wake();
+    }
+
+    function isEnded(): bool { return self.ended; }
+
+    function close(): void {
+        self.running = false;
+        self.bell.close();
+    }
+
+    /** The next letter, or one that is none. */
+    function take(): Letter {
+        if (self.read == self.letters.length) {
+            self.letters.clear();
+            self.read = 0;
+            return Letter {};
+        }
+        let number: int64 = self.takeNumber(8) - 1;
+        let first: int32 = self.takeNumber(4) as int32;
+        let second: int32 = self.takeNumber(4) as int32;
+        let at: int32 = self.read;
+        self.read = at + first + second;
+        return Letter {
+            any: true, number: number, first: stringOfRange(self.letters, at, at + first),
+            second: stringOfRange(self.letters, at + first, at + first + second)
+        };
+    }
+
+    function put(number: int64, first: String, second: String): void {
+        self.putNumber(number + 1, 8);
+        self.putNumber(first.length as int64, 4);
+        self.putNumber(second.length as int64, 4);
+        for (b in first.bytes()) { self.letters.push(b); }
+        for (b in second.bytes()) { self.letters.push(b); }
+        self.bell.wake();
+    }
+
+    function putNumber(n: int64, size: int32): void {
+        for (i in 0..size) { self.letters.push((n >> (8 * i) & 0xFF) as byte); }
+    }
+
+    function takeNumber(size: int32): int64 {
+        let n: int64 = 0;
+        for (i in 0..size) { n = n | (self.letters[self.read + i] as int64) << (8 * i); }
+        self.read += size;
+        return n;
+    }
+}
+
+/**
+ * A few short texts in one block of bytes that is used again and again: each connection that comes takes the
+ * place of one that left, so what it keeps cannot be texts of their own, which would stay for ever.
+ */
+class Words {
+    let bytes: Bytes = {};
+
+    function add(text: String): void {
+        self.bytes.addNumber(text.length, 4);
+        self.bytes.add(text.bytes());
+    }
+
+    function lengthAt(at: int32): int32 {
+        let n: int32 = 0;
+        for (i in 0..4) { n = n * 256 + (self.bytes.list[at + i] as int32); }
+        return n;
+    }
+
+    /** Where the one after the one at `at` is. */
+    function next(at: int32): int32 { return at + 4 + self.lengthAt(at); }
+
+    function text(at: int32): String { return self.bytes.text(at + 4, self.next(at)); }
+
+    function isAt(at: int32, text: String): bool {
+        if (self.lengthAt(at) != text.length) { return false; }
+        for (i, c in text) { if (self.bytes.list[at + 4 + i] != c) { return false; } }
+        return true;
+    }
+
+    /** Where that text is, looking only at one of every `step`; -1 if it is not. */
+    function find(text: String, step: int32): int32 {
+        let at: int32 = 0;
+        while (at < self.bytes.count()) {
+            if (self.isAt(at, text)) { return at; }
+            for (i in 0..step) { at = self.next(at); }
+        }
+        return -1;
+    }
+
+    /** Takes out what goes from `at` to `to`. */
+    function cut(at: int32, to: int32): void { self.bytes.cut(at, to); }
+
+    function clear(): void { self.bytes.clear(); }
+}
+
+/** A connection. When it ends, another one uses its lists, so that a server that runs for months does not grow. */
+class Link {
+    let number: int64 = -1;
+    /** The head of its request, to read its cookies and its path again. */
+    let head: Bytes = {};
+    /** Which of the router's sockets it is of. */
+    let route: int32 = 0;
+    /** What arrived and is not a whole frame yet. */
+    let input: Bytes = {};
+    /** The message that is arriving in parts. */
+    let message: Bytes = {};
+    let inParts: bool = false;
+    /** What is still to be sent, and how much of it went. */
+    let pending: Bytes = {};
+    let sent: int32 = 0;
+    let rooms: Words = {};
+    /** What the program keeps of it: names and values. */
+    let notes: Words = {};
+    let heardAt: int64 = 0;
+    let asked: bool = false;
+    /** When a close was sent, or 0. After it, nothing else is. */
+    let closedAt: int64 = 0;
+    /** Nothing else is read as frames. */
+    let deaf: bool = false;
+    /** It ends when what is pending has gone, or now. */
+    let leaving: bool = false;
+    let gone: bool = false;
+
+    function begin(number: int64, route: int32, head: String, rest: String): void {
+        self.number = number;
+        self.route = route;
+        self.head.clear();
+        self.head.add(head.bytes());
+        self.input.clear();
+        self.input.add(rest.bytes());
+        self.message.clear();
+        self.pending.clear();
+        self.rooms.clear();
+        self.notes.clear();
+        self.sent = 0;
+        self.inParts = false;
+        self.heardAt = Time.monotonic();
+        self.asked = false;
+        self.closedAt = 0;
+        self.deaf = false;
+        self.leaving = false;
+        self.gone = false;
+    }
+
+    /** Whether something said now would reach it. */
+    function hears(): bool { return self.closedAt == 0 && !self.gone; }
+
+    function close(code: int32, why: String): void {
+        if (!self.hears()) { return; }
+        self.pending.addClose(code, why);
+        self.closedAt = Time.monotonic() + 1;
+    }
+}
+
+/** A connected client, in the calls of a SocketHandler. It is only for that call: what it must keep goes in set(). */
+public class Socket {
+    let link: Link;
+    let hub: Hub;
+    let context: Context? = null;
+
+    /** Sends a text. It does not wait: what does not fit now goes later, and who never reads it is closed. */
+    function send(text: String): void {
+        if (!self.link.hears()) { return; }
+        self.link.pending.addFrame(TEXT, text.bytes());
+        self.hub.limit(self.link);
+    }
+
+    /** Goes into a room: from now on it gets what is sent to it. */
+    function join(room: String): void {
+        if (!self.isIn(room)) { self.link.rooms.add(room); }
+    }
+
+    function leave(room: String): void {
+        let at: int32 = self.link.rooms.find(room, 1);
+        if (at >= 0) { self.link.rooms.cut(at, self.link.rooms.next(at)); }
+    }
+
+    function isIn(room: String): bool { return self.link.rooms.find(room, 1) >= 0; }
+
+    /** Sends a text to everyone in a room, this one too if it is there. */
+    function toRoom(room: String, text: String): void { self.hub.tell(room, text, null); }
+
+    /** The same, without this one. */
+    function toOthers(room: String, text: String): void { self.hub.tell(room, text, self.link); }
+
+    /** How many are in a room. */
+    function count(room: String): int32 { return self.hub.count(room); }
+
+    /** Keeps something of this connection while it lasts: who they are, say. */
+    function set(name: String, value: String): void {
+        let notes: Words = self.link.notes;
+        let at: int32 = notes.find(name, 2);
+        if (at >= 0) { notes.cut(at, notes.next(notes.next(at))); }
+        notes.add(name);
+        notes.add(value);
+    }
+
+    /** What set() kept, or null. */
+    function get(name: String): String? {
+        let at: int32 = self.link.notes.find(name, 2);
+        return at < 0 ? null : self.link.notes.text(self.link.notes.next(at));
+    }
+
+    /** Ends the connection. The code is 1000 (all was well), or one of yours from 4000 to 4999. */
+    function close(code: int32, why: String): void { self.link.close(code, why); }
+
+    /**
+     * The request that it began with: its parameters, its query, its headers, its cookies and its session, as
+     * they were then. What is written in it goes nowhere: the answer was already given.
+     */
+    function request(): Context in self {
+        if (self.context == null) {
+            self.context = self.hub.contextOf(self.link);
+            self.hub.router.sockets[self.link.route].readParams(self.context!);
+        }
+        return self.context!;
+    }
+
+    /** A parameter of the path ("/chat/:room": param("room")), decoded; "" if the route has none. */
+    function param(name: String): String { return self.request().param(name); }
+}
+
+/** What the thread of the sockets keeps. */
+class Hub {
+    let live: Live;
+    let setup: Setup;
+    let router: Router = {};
+    let loop: EventLoop = {};
+    /** The connections, and the places of those that ended. */
+    let links: Link[*] = [];
+    let free: int32[*] = [];
+    /** For each place of the loop, which connection it is. The first one is the bell. */
+    let places: int32[*] = [-1];
+    let chunk: byte[*] = buffer(16 * 1024);
+    /** The frame that is being sent to a room. */
+    let frame: Bytes = {};
+    let maxMessage: int32;
+    let maxPending: int32;
+    let beatAt: int64 = 0;
+
+    function run(): void {
+        self.loop.watch(self.live.number());
+        self.live.start();
+        while (true) {
+            self.loop.wait(self.someoneLeaves() ? 0 : 1000);
+            if (self.loop.isReady(0)) { self.live.drain(); }
+            if (self.live.isEnded()) { break; }
+            for (place in 1..self.places.length) {
+                if (self.loop.isReady(place)) { self.hear(place); }
+            }
+            self.openLetters();
+            self.beat();
+            self.removeWhoLeft();
+            for (place in 1..self.places.length) { self.push(place); }
+        }
+        self.end();
+    }
+
+    function someoneLeaves(): bool {
+        for (place in 1..self.places.length) { if (self.links[self.places[place]].gone) { return true; } }
+        return false;
+    }
+
+    // ---- who arrives and who leaves ----
+
+    function openLetters(): void {
+        while (true) {
+            let l: Letter = self.live.take();
+            if (!l.any) { return; }
+            if (l.number < 0) { self.tell(l.first, l.second, null); }
+            else { self.begin(l); }
+        }
+    }
+
+    function begin(l: Letter): void {
+        let which: int32 = self.links.length;
+        if (self.free.length > 0) {
+            which = self.free[self.free.length - 1];
+            self.free.pop();
+        } else {
+            self.links.push(Link {});
+        }
+        let link: Link = self.links[which];
+        link.begin(l.number, 0, l.first, l.second);
+        self.loop.watch(l.number);
+        self.places.push(which);
+        let asked: Context = self.contextOf(link);
+        let route: int32 = self.router.socketAt(asked.path());
+        if (route < 0) {                                  // each thread builds the same router, so it is there
+            link.gone = true;
+            return;
+        }
+        link.route = route;
+        self.call(link, (h: SocketHandler, s: Socket) -> { h.opened(s); });
+        self.read(link);
+    }
+
+    /** The last place takes the one of who leaves, so it goes from the end. */
+    function removeWhoLeft(): void {
+        let place: int32 = self.places.length - 1;
+        while (place > 0) {
+            let link: Link = self.links[self.places[place]];
+            if (link.gone) {
+                self.call(link, (h: SocketHandler, s: Socket) -> { h.closed(s); });
+                { let last: TcpSocket = TcpSocket.attach(link.number); }      // closed with its block
+                link.number = -1;
+                link.rooms.clear();
+                self.free.push(self.places[place]);
+                self.places[place] = self.places[self.places.length - 1];
+                self.places.pop();
+                self.loop.unwatch(place);
+                self.live.left();
+            }
+            place -= 1;
+        }
+    }
+
+    /** The server ends: everyone is told (1001), and what can be sent now goes. */
+    function end(): void {
+        for (place in 1..self.places.length) {
+            self.links[self.places[place]].close(1001, "the server is ending");
+            self.push(place);
+            { let last: TcpSocket = TcpSocket.attach(self.links[self.places[place]].number); }
+        }
+        while (true) {                                    // those that nobody had opened
+            let l: Letter = self.live.take();
+            if (!l.any) { break; }
+            if (l.number >= 0) { let last: TcpSocket = TcpSocket.attach(l.number); }
+        }
+        self.live.close();
+    }
+
+    /** Once a second: the quiet ones are asked if they are there, and who does not answer is not. */
+    function beat(): void {
+        let now: int64 = Time.monotonic();
+        if (now - self.beatAt < 1000) { return; }
+        self.beatAt = now;
+        for (place in 1..self.places.length) {
+            let link: Link = self.links[self.places[place]];
+            let quiet: int64 = now - link.heardAt;
+            if (quiet > GONE_AFTER || link.closedAt > 0 && now - link.closedAt > CLOSE_WAIT) {
+                link.gone = true;
+            } else if (quiet > ASK_AFTER && !link.asked && link.hears()) {
+                link.pending.addFrame(PING, []);
+                link.asked = true;
+            }
+        }
+    }
+
+    // ---- what arrives ----
+
+    function hear(place: int32): void {
+        let link: Link = self.links[self.places[place]];
+        let tcp: TcpSocket = TcpSocket.attach(link.number);
+        try {
+            switch (tcp.tryRead(self.chunk)) {
+                case Data { length } -> {
+                    link.heardAt = Time.monotonic();
+                    link.asked = false;
+                    if (!link.deaf) { for (i in 0..length) { link.input.list.push(self.chunk[i]); } }
+                }
+                case NotYet -> {}
+                case Closed -> { link.gone = true; }
+            }
+        } catch (IoError e) {
+            link.gone = true;
+        }
+        self.letGo(place, tcp);
+        self.read(link);
+    }
+
+    /** The connection stays open until the next turn. */
+    function letGo(place: int32, tcp: TcpSocket): void {
+        let link: Link = self.links[self.places[place]];
+        let number: int64 = tcp.detach();
+        if (number == link.number) { return; }
+        link.number = number;
+        self.loop.renumber(place, number);
+    }
+
+    /** The whole frames that are in its input. */
+    function read(link: Link): void {
+        let at: int32 = 0;
+        try {
+            while (!link.deaf && !link.gone) {
+                let f: Frame = link.input.frameAt(at, self.maxMessage);
+                if (!f.whole) { break; }
+                self.frameOf(link, f);
+                at = f.end();
+            }
+        } catch (SocketProblem p) {
+            switch (p) { case Broken { code, why } -> { link.close(code, why); } }
+            link.deaf = true;
+        }
+        if (link.deaf) { link.input.clear(); } else { link.input.cut(0, at); }
+    }
+
+    function frameOf(link: Link, f: Frame): void throws SocketProblem {
+        let to: int32 = f.end();
+        if (f.kind == PONG) { return; }
+        if (f.kind == PING) {
+            if (link.hears()) {
+                let data: byte[*] = [];
+                for (i in f.start..to) { data.push(link.input.list[i]); }
+                link.pending.addFrame(PONG, data);
+                self.limit(link);
+            }
+            return;
+        }
+        if (f.kind == CLOSE) {
+            let code: int32 = closeCode(link.input.list, f.start, f.length);
+            link.close(code == 1005 ? 1000 : code, "");   // the answer, if it was not me who began
+            link.deaf = true;
+            link.leaving = true;
+            return;
+        }
+        if (f.kind == BINARY) { throw SocketProblem.Broken(1003, "only text"); }
+        if (link.inParts != (f.kind == 0)) { throw SocketProblem.Broken(1002, "a message out of order"); }
+        if (link.message.count() + f.length > self.maxMessage) { throw SocketProblem.Broken(1009, "a message too long"); }
+        for (i in f.start..to) { link.message.list.push(link.input.list[i]); }
+        link.inParts = !f.last;
+        if (!f.last) { return; }
+        if (!isText(link.message.list, 0, link.message.count())) { throw SocketProblem.Broken(1007, "not UTF-8"); }
+        let text: String = stringOf(link.message.list);
+        link.message.clear();
+        if (link.hears()) { self.call(link, (h: SocketHandler, s: Socket) -> { h.received(s, text); }); }
+    }
+
+    // ---- what is sent ----
+
+    /** To everyone in a room, except one. */
+    function tell(room: String, text: String, except: Link?): void {
+        self.frame.clear();
+        self.frame.addFrame(TEXT, text.bytes());
+        for (place in 1..self.places.length) {
+            let link: Link = self.links[self.places[place]];
+            if (!link.hears() || link.rooms.find(room, 1) < 0) { continue; }
+            if (except != null && except!.number == link.number) { continue; }
+            link.pending.add(self.frame.list);
+            self.limit(link);
+        }
+    }
+
+    function count(room: String): int32 {
+        let n: int32 = 0;
+        for (place in 1..self.places.length) {
+            let link: Link = self.links[self.places[place]];
+            if (link.hears() && link.rooms.find(room, 1) >= 0) { n += 1; }
+        }
+        return n;
+    }
+
+    /** Who does not read what is sent would fill the memory: that connection ends. */
+    function limit(link: Link): void {
+        if (link.pending.count() - link.sent > self.maxPending) { link.gone = true; }
+    }
+
+    /** Sends what fits now. The rest waits until the loop says that there is room. */
+    function push(place: int32): void {
+        let link: Link = self.links[self.places[place]];
+        if (link.gone) { return; }
+        if (link.pending.count() > 0) {
+            let tcp: TcpSocket = TcpSocket.attach(link.number);
+            try {
+                link.sent += tcp.tryWrite(link.pending.list, link.sent);
+            } catch (IoError e) {
+                link.gone = true;
+            }
+            self.letGo(place, tcp);
+            if (link.sent == link.pending.count()) {
+                link.pending.clear();
+                link.sent = 0;
+            } else if (link.sent > CHUNK) {
+                link.pending.cut(0, link.sent);
+                link.sent = 0;
+            }
+        }
+        self.loop.watchWriting(place, link.pending.count() > 0);
+        if (link.leaving && link.pending.count() == 0) { link.gone = true; }
+    }
+
+    // ---- the program ----
+
+    /** Calls its handler. A panic there ends this connection, not the others. */
+    function call(link: Link, what: (SocketHandler, Socket) -> void): void {
+        let s: Socket = { link: link, hub: self };
+        let handler: SocketHandler = self.router.sockets[link.route].handler;
+        if (panicked(() -> { what(handler, s); })) {
+            link.close(1011, "it failed");
+            link.deaf = true;
+        }
+    }
+
+    function contextOf(link: Link): Context {
+        let ctx: Context = { head: { text: stringOf(link.head.list) }, secret: self.setup.secretCopy() };
+        try {
+            ctx.head.parse();                             // it was already read once: it is well made
+        } catch (HttpProblem p) {}
+        return ctx;
+    }
+}
+
+/** The thread of the sockets. Without routes for them there is nothing to do. */
+public function keepSockets(setup: Setup, live: Live, maxMessage: int32, maxPending: int32): void {
+    let hub: Hub = { live: live, setup: setup, maxMessage: maxMessage, maxPending: maxPending };
+    setup.routes(hub.router);
+    if (hub.router.sockets.length > 0) { hub.run(); }
+}

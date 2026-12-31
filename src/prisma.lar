@@ -16,7 +16,7 @@
 // synchronized objects created in the default memory. Each request has its own memory, freed when its
 // answer has been written.
 
-import std.net { TcpServer, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError };
+import std.net { TcpServer, TcpSocket, TcpHandler, Connection, StopSignal, OpenSslProvider, NetError };
 import std.io { IoError, buffer };
 import std.encoding.json as Json;
 import std.encoding.json { JsonError };
@@ -26,6 +26,8 @@ import std.crypto as Crypto;
 import std.encoding.base64 as Base64;
 import std.time as Time;
 import prisma.http { Head, Header, HttpProblem, Form, Upload, headEnd, lineEnd, chunkSize, reason, parameter, cookieValue, digits };
+import prisma.sockets { SocketHandler, Live, keepSockets };
+import prisma.websocket { acceptKey };
 
 /** The longest head (request line and headers) a request may have: 16 KB. */
 let MAX_HEAD: int32 = 16 * 1024;
@@ -62,20 +64,41 @@ public class Prisma {
     let secret: String = "";
     /** How long a session lasts without being changed, in seconds (7 days). */
     let sessionMaxAge: int64 = 7 * 24 * 3600;
-    /** Adds the routes: called once in each thread, with that thread's Router. */
+    /** To send to the WebSockets from other threads (a Live in the default memory); without it, only they talk. */
+    let live: Live? = null;
+    /** The most WebSockets at once (10000); one more is answered 503. */
+    let maxSockets: int32 = 10000;
+    /** The longest message a WebSocket may send, in bytes (64 KB); a longer one closes it (1009). */
+    let maxMessage: int32 = 64 * 1024;
+    /** What can wait for a client that does not read, in bytes (256 KB); past it, its connection ends. */
+    let maxPending: int32 = 256 * 1024;
+    /**
+     * Other sites whose pages may open WebSockets here, with commas ("https://app.example.com"); "*" is any.
+     * A page of the same host always can. The others are answered 403, because the browser would send them
+     * with the cookies of the person.
+     */
+    let origins: String = "";
+    /** Adds the routes: called once in each thread (the one of the WebSockets too), with that thread's Router. */
     let routes: (Router) -> void thread safe;
 }
 
 /** What every thread reads: the routes of the server (in the default memory). */
-synchronized class Setup {
+public synchronized class Setup {
     let routes: (Router) -> void thread safe;
     let secret: String;
     let sessionMaxAge: int64;
     let secure: bool;
+    let origins: String;
+    let live: Live;
+    let maxSockets: int32;
 
     function secretCopy(): String { return self.secret.clone(); }
     function maxAge(): int64 { return self.sessionMaxAge; }
     function isSecure(): bool { return self.secure; }
+    function originsCopy(): String { return self.origins.clone(); }
+    /** The WebSockets, for the threads that serve requests. */
+    function sockets(): Live { return self.live; }
+    function socketLimit(): int32 { return self.maxSockets; }
 }
 
 /**
@@ -84,9 +107,14 @@ synchronized class Setup {
  */
 public function start(app: Prisma in default): void throws NetError {
     let secret: String = app.secret.length > 0 ? app.secret : Base64.encodeUrl(Crypto.randomBytes(32));
+    let own: Live in default = {};
+    let live: Live = app.live ?? own;
     let setup: Setup in default = {
-        routes: app.routes, secret: secret.clone(), sessionMaxAge: app.sessionMaxAge, secure: app.tls != null
+        routes: app.routes, secret: secret.clone(), sessionMaxAge: app.sessionMaxAge, secure: app.tls != null,
+        origins: app.origins.clone(), live: live, maxSockets: app.maxSockets
     };
+    let maxMessage: int32 = app.maxMessage;
+    let maxPending: int32 = app.maxPending;
     let maxBody: int64 = app.maxBody;
     let server: TcpServer = {
         host: app.host,
@@ -99,7 +127,19 @@ public function start(app: Prisma in default): void throws NetError {
         maxQueue: app.maxQueue,
         handler: () -> Server { setup: setup, maxBody: maxBody }
     };
-    server.run();
+    live.open();
+    let threads: byte[*] in heap = [];                    // the thread of the WebSockets, waited for at the end
+    let sockets: Thread in threads = {
+        run: () -> { keepSockets(setup, live, maxMessage, maxPending); }, name: "sockets", stackSize: app.stackSize
+    };
+    sockets.start();
+    try {
+        server.run();
+    } catch (NetError e) {
+        live.finish();
+        throw e;
+    }
+    live.finish();
 }
 
 /**
@@ -125,6 +165,15 @@ class Route {
     function split(): void { self.parts = self.path.split("/"); }
 }
 
+/** The WebSockets of a path. */
+public class SocketRoute {
+    let parts: String[*] = [];
+    let handler: SocketHandler;
+
+    /** The parameters of a path that it matches, into ctx. */
+    function readParams(ctx: Context): void { readParams(self.parts, ctx); }
+}
+
 /** The page of a status (Router.error). */
 class ErrorPage {
     let code: int32;
@@ -143,6 +192,7 @@ public class Router {
     let befores: Route[*] = [];
     let afters: Route[*] = [];
     let statics: Static[*] = [];
+    let sockets: SocketRoute[*] = [];
     let pages: ErrorPage[*] = [];
     /** The largest file staticFiles sends, in bytes (10 MB); a bigger one is a 404. */
     let maxFile: int64 = 10 * 1024 * 1024;
@@ -178,6 +228,23 @@ public class Router {
     function add(method: String, path: String, handler: (Context) -> void in self): void {
         self.routes.push(Route { method: method.clone(), path: joinPath(self.prefix, path).clone(), handler: handler });
         self.routes[self.routes.length - 1].split();
+    }
+
+    /**
+     * WebSockets: r.socket("/chat/:room", Chat {}), with a class that implements SocketHandler
+     * (prisma.sockets). The befores of the path run before the connection is accepted: one that calls
+     * ctx.halt() refuses it, with its answer.
+     */
+    function socket(path: String, handler: SocketHandler in self): void {
+        self.sockets.push(SocketRoute { handler: handler });
+        let parts: String[*] = self.sockets[self.sockets.length - 1].parts;
+        for (part in joinPath(self.prefix, path).split("/")) { parts.push(part.clone()); }
+    }
+
+    /** Which of the sockets a path is of; -1 if none. */
+    function socketAt(path: String): int32 {
+        for (i, route in self.sockets) { if (matches(route.parts, path)) { return i; } }
+        return -1;
     }
 
     /**
@@ -226,11 +293,20 @@ public class Router {
     /** Answers ctx: its befores, its route (or a file, or 404/405), its error page, its afters. */
     function handle(ctx: Context): void {
         let path: String = ctx.head.path;
+        self.runBefores(ctx);
+        if (!ctx.halted) { self.dispatch(ctx, path); }
+        self.finish(ctx);
+    }
+
+    function runBefores(ctx: Context): void {
         for (f in self.befores) {
             if (ctx.halted) { break; }
-            if (matches(f.parts, path)) { f.handler(ctx); }
+            if (matches(f.parts, ctx.head.path)) { f.handler(ctx); }
         }
-        if (!ctx.halted) { self.dispatch(ctx, path); }
+    }
+
+    /** The page of its status and the afters. */
+    function finish(ctx: Context): void {
         for (page in self.pages) {
             if (page.code == ctx.code) {
                 page.handler(ctx);
@@ -238,7 +314,7 @@ public class Router {
             }
         }
         for (f in self.afters) {
-            if (matches(f.parts, path)) { f.handler(ctx); }
+            if (matches(f.parts, ctx.head.path)) { f.handler(ctx); }
         }
     }
 
@@ -255,19 +331,7 @@ public class Router {
                 other = true;
                 continue;
             }
-            ctx.params.clear();
-            let pos: int32 = 1;
-            let end: int32 = pathEnd(path);
-            for (i, part in route.parts) {
-                if (i == 0) { continue; }
-                let next: int32 = segmentEnd(path, pos, end);
-                if (part.startsWith(":")) {
-                    let segment: String = path.substring(pos, next);
-                    let value: String = Url.decode(segment) ?? segment;
-                    ctx.params[part.substring(1).clone()] = value.clone();
-                }
-                pos = next + 1;
-            }
+            readParams(route.parts, ctx);
             route.handler(ctx);
             return;
         }
@@ -312,6 +376,24 @@ public function joinPath(prefix: String, path: String): String {
     if (path == "*") { return "${p}/*"; }
     if (path.length == 0 || path == "/") { return p.clone(); }
     return path[0] == '/' ? "${p}${path}" : "${p}/${path}";
+}
+
+/** The parameters of the path of ctx, which matches those parts. */
+function readParams(parts: String[], ctx: Context): void {
+    let path: String = ctx.head.path;
+    ctx.params.clear();
+    let pos: int32 = 1;
+    let end: int32 = pathEnd(path);
+    for (i, part in parts) {
+        if (i == 0) { continue; }
+        let next: int32 = segmentEnd(path, pos, end);
+        if (part.startsWith(":")) {
+            let segment: String = path.substring(pos, next);
+            let value: String = Url.decode(segment) ?? segment;
+            ctx.params[part.substring(1).clone()] = value.clone();
+        }
+        pos = next + 1;
+    }
 }
 
 /** 403 when a request that changes something has no CSRF token, or another one than the session's. */
@@ -750,6 +832,7 @@ class Server implements TcpHandler {
     let secret: String = "";
     let sessionMaxAge: int64 = 0;
     let secure: bool = false;
+    let origins: String = "";
 
     override function handle(client: Connection): void {
         if (!self.ready) {
@@ -757,6 +840,7 @@ class Server implements TcpHandler {
             self.secret = self.setup.secretCopy();
             self.sessionMaxAge = self.setup.maxAge();
             self.secure = self.setup.isSecure();
+            self.origins = self.setup.originsCopy();
             self.ready = true;
         }
         try {
@@ -820,16 +904,87 @@ class Server implements TcpHandler {
             return false;
         }
         let router: Router = self.router;
-        if (panicked(() -> { router.handle(ctx); ctx.saveSession(); })) {
+        let socket: bool = asksForSocket(ctx) && router.socketAt(ctx.head.path) >= 0;
+        if (panicked(() -> {
+            if (socket) { self.admit(ctx, client is TcpSocket); } else { router.handle(ctx); }
+            ctx.saveSession();
+        })) {
             // a panic in a handler (its message is in the error output): this request gets a 500, the server goes on
             client.writeText("HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 21\r\nConnection: close\r\n\r\nInternal Server Error");
             client.flush();
+            return false;
+        }
+        if (socket && ctx.code == 101) {
+            if (client is TcpSocket s) { self.giveAway(s, ctx, input); }
             return false;
         }
         let keep: bool = ctx.head.keepAlive;
         write(client, ctx, keep);
         return keep;
     }
+
+    /** Whether a WebSocket can begin: 101, or why not. */
+    function admit(ctx: Context, plain: bool): void {
+        let accept: String? = acceptKey(ctx.header("sec-websocket-key") ?? "");
+        self.router.runBefores(ctx);
+        if (!ctx.halted) {
+            let why: String = "";
+            if (!plain) {
+                ctx.status(501);
+                why = "WebSockets with TLS need a proxy in front (Caddy, nginx)";
+            } else if ((ctx.header("sec-websocket-version") ?? "") != "13") {
+                ctx.status(426);
+                ctx.setHeader("Sec-WebSocket-Version", "13");
+                why = "Only version 13";
+            } else if (ctx.head.method != "GET" || accept == null) {
+                ctx.status(400);
+                why = "Not the handshake of a WebSocket";
+            } else if (!self.fromHere(ctx)) {
+                ctx.status(403);
+                why = "Not from this site";
+            } else if (!self.setup.sockets().hasRoom(self.setup.socketLimit())) {
+                ctx.status(503);
+                why = "Too many connections";
+            } else {
+                ctx.status(101);
+                ctx.setHeader("Sec-WebSocket-Accept", accept!);
+                return;
+            }
+            ctx.text(why);
+        }
+        self.router.finish(ctx);
+    }
+
+    /** Programs do not send an Origin; the pages of a browser do, and it has to be one of ours. */
+    function fromHere(ctx: Context): bool {
+        let origin: String = ctx.header("origin") ?? "";
+        if (origin.length == 0 || self.origins == "*") { return true; }
+        let scheme: int32? = origin.indexOf("://");
+        if (scheme != null && origin.substring(scheme! + 3).equalsIgnoreCase(ctx.header("host") ?? "")) { return true; }
+        for (each in self.origins.split(",")) { if (origin.equalsIgnoreCase(each.trim())) { return true; } }
+        return false;
+    }
+
+    /** Accepts it, and the connection goes to the thread of the WebSockets with what it already sent. */
+    function giveAway(client: TcpSocket, ctx: Context, input: Input): void throws IoError {
+        let out: StringBuilder = {};
+        out.add("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n");
+        for (h in ctx.headers) { out.add("${h.name}: ${h.value}\r\n"); }
+        out.add("\r\n");
+        client.writeText(out.toString());
+        let rest: String = stringOfRange(input.bytes(), input.pos, input.size());
+        let number: int64 = client.detach();
+        if (!self.setup.sockets().arrive(number, ctx.head.text, rest, self.setup.socketLimit())) {
+            let nobodys: TcpSocket = TcpSocket.attach(number);    // the server is ending: closed here
+        }
+    }
+}
+
+/** A request that wants to go on as a WebSocket. */
+function asksForSocket(ctx: Context): bool {
+    if (!(ctx.header("upgrade") ?? "").equalsIgnoreCase("websocket")) { return false; }
+    for (word in (ctx.header("connection") ?? "").split(",")) { if (word.trim().equalsIgnoreCase("upgrade")) { return true; } }
+    return false;
 }
 
 /**

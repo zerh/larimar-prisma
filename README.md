@@ -2,7 +2,7 @@
 
 **Site and manual:** https://zerh.github.io/larimar-prisma/ ([manual](https://zerh.github.io/larimar-prisma/manual.html))
 
-A small web framework for [Larimar](https://github.com/zerh/larimar) (2.3.0 or later), in the style of Javalin: routes with
+A small web framework for [Larimar](https://github.com/zerh/larimar) (2.5.0 or later), in the style of Javalin: routes with
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,
 keep-alive and optional TLS.
 
@@ -269,6 +269,37 @@ r.get("/login", (ctx: Context) -> {
 });
 ```
 
+### WebSockets
+
+```actionscript
+import prisma.sockets { SocketHandler, Socket };
+
+class Chat implements SocketHandler {
+    override function opened(s: Socket): void {
+        s.join(s.param("room"));
+        s.set("name", s.request().query("name") ?? "someone");
+    }
+
+    override function received(s: Socket, text: String): void {
+        s.toRoom(s.param("room"), "${s.get("name")!}: ${text}");
+    }
+
+    override function closed(s: Socket): void { s.toRoom(s.param("room"), "${s.get("name")!} left"); }
+}
+
+r.socket("/chat/:room", Chat {});
+```
+
+```js
+const socket = new WebSocket("wss://example.com/chat/cafe?name=ana");
+socket.onmessage = (e) => { line.textContent = e.data; };      // as text, never as HTML
+socket.send("hello");
+```
+
+All of them run in one thread, and `live.send(room, text)` (a `Live`) reaches a room from any other. Only the pages of
+the same host may open one (`origins`). With TLS, put a proxy in front (Caddy, nginx). There is a whole chat in
+`examples/chat`, and the rest is in the [manual](docs/manual.md).
+
 ### Redirects and status codes
 
 ```actionscript
@@ -467,7 +498,7 @@ body over `maxBody` (413). Pipelined requests are answered in order.
 ## Not yet
 
 A database, `Last-Modified`/`ETag` and 304 for static files, the `Date` header, an access log,
-CORS, sending big files by parts, WebSockets and SSE, HTTP/2.
+CORS, sending big files by parts, SSE, HTTP/2.
 
 ## License
 

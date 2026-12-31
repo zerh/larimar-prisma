@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; }
+  #lines { min-height: 300px; }
+  #lines p { margin: 4px 0; }
+  .note { color: #667; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; font: inherit; padding: 8px; }
+</style>
+</head>
+<body>
+<h1 id="title"></h1>
+<div id="lines" role="log"></div>
+<form><input id="text" autocomplete="off" aria-label="Your message"><button>Send</button></form>
+<script>
+  const room = decodeURIComponent(location.hash.slice(1)) || "cafe";
+  const name = prompt("What do we call you?") || "someone";
+  const lines = document.getElementById("lines"), text = document.getElementById("text");
+  document.getElementById("title").textContent = room;
+  let socket, wait = 1000;
+
+  function connect() {
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    socket = new WebSocket(`${scheme}://${location.host}/rooms/${encodeURIComponent(room)}?name=${encodeURIComponent(name)}`);
+    socket.onopen = () => { wait = 1000; };
+    socket.onmessage = (e) => {
+      const { who, text } = JSON.parse(e.data), p = document.createElement("p");
+      p.textContent = who ? `${who}: ${text}` : text;             // as text, never as HTML
+      if (!who) p.className = "note";
+      lines.append(p);
+    };
+    // A browser does not come back by itself: a little later each time.
+    socket.onclose = () => { setTimeout(connect, wait); wait = Math.min(wait * 2, 30000); };
+  }
+
+  document.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    if (socket.readyState !== WebSocket.OPEN) return;
+    socket.send(text.value);
+    text.value = "";
+  };
+  connect();
+</script>
+</body>
+</html>

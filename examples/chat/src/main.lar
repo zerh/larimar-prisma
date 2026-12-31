@@ -1,0 +1,50 @@
+// A chat with rooms: everyone in http://localhost:8080/#cafe reads what the others write.
+import prisma;
+import prisma { Router, Context };
+import prisma.sockets { SocketHandler, Socket, Live };
+import std.net { NetError };
+import std.encoding.json as Json;
+
+/** What a room does. It keeps nothing of its own: what it knows of each one is in their Socket. */
+class Chat implements SocketHandler {
+    override function opened(s: Socket): void {
+        let room: String = s.param("room");
+        s.set("room", room);
+        s.set("name", s.request().query("name") ?? "someone");
+        s.join(room);
+        s.toRoom(room, line("", "${s.get("name")!} is here (${s.count(room)})"));
+    }
+
+    override function received(s: Socket, text: String): void {
+        if (text.trim().length > 0) { s.toRoom(s.get("room")!, line(s.get("name")!, text)); }
+    }
+
+    override function closed(s: Socket): void {
+        s.toOthers(s.get("room")!, line("", "${s.get("name")!} left"));
+    }
+}
+
+function line(who: String, text: String): String { return Json.stringify({ who: who, text: text }); }
+
+/** To write in the rooms from the rest of the server. */
+let live: Live in default = {};
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            live: live,
+            routes: (r: Router) -> {
+                r.staticFiles("/", "public");
+                r.socket("/rooms/:room", Chat {});
+                r.post("/news/:room", (ctx: Context) -> {       // curl -d "Lunch is ready" localhost:8080/news/cafe
+                    live.send(ctx.param("room"), line("", ctx.bodyText()));
+                    ctx.text("told");
+                });
+            }
+        });
+    } catch (NetError e) {
+        return 1;
+    }
+    return 0;
+}
