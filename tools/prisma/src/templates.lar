@@ -81,7 +81,7 @@ class Template {
                     let to: int32 = lineEnd(s, end! + 2);
                     let gone: bool = d == '!' && from >= 0 && to >= 0;    // a comment alone on its line
                     self.text(textStart, gone ? from : i, textLine);
-                    if (d == '|') { self.tokens.push(Token { kind: TEXT, text: s.substring(i + 2, end!).clone(), line: line }); }
+                    if (d == '|') { self.tokens.push(Token { kind: TEXT, text: s.substring(i + 2, end!), line: line }); }
                     line += newlines(s, i, end! + 2);
                     i = end! + 2;
                     if (gone && to < n) {
@@ -121,7 +121,7 @@ class Template {
     }
 
     function text(from: int32, to: int32, line: int32): void {
-        if (to > from) { self.tokens.push(Token { kind: TEXT, text: self.source.substring(from, to).clone(), line: line }); }
+        if (to > from) { self.tokens.push(Token { kind: TEXT, text: self.source.substring(from, to), line: line }); }
     }
 
     /** A tag, without its braces: "#if x", "/if", "@User u", "user.name". */
@@ -325,7 +325,7 @@ class Writer {
             self.line(0, "public function ${id}Html(${fs.length > 0 ? fs.substring(2) : ""}): String {");
             self.line(1, "let prismaOut: StringBuilder = {};");
             self.line(1, "${id}(prismaOut${fc});");
-            self.line(1, "return prismaOut.toString().clone();");
+            self.line(1, "return prismaOut.toString();");
             self.line(0, "}");
             self.templateClass(className(id), id, f, false);
             self.fragments(f, all);
@@ -383,7 +383,7 @@ class Writer {
                 let v: String = "section${tag}_${child.kind}";
                 self.line(indent + 1, "let ${v}: StringBuilder = {};");
                 self.nodes(child, v, indent + 1, all, inFor);
-                given.push(child.kind.clone());
+                given.push(child.kind);
             }
         }
         let body: String = "section${tag}_body";
@@ -414,7 +414,7 @@ public function generate(input: String, output: String): int32 throws TemplateEr
     try {
         collect(input, "", files);
     } catch (IoError e) {
-        throw TemplateError.At(input.clone(), 0, Files.message(e).clone());
+        throw TemplateError.At(input.clone(), 0, Files.message(e));
     }
     let all: Template[*] = [];
     for (rel in files) {
@@ -427,9 +427,9 @@ public function generate(input: String, output: String): int32 throws TemplateEr
         }
         let path: String = Path.join(input, rel);
         try {
-            all.push(Template { file: path.clone(), name: name.clone(), source: Files.readString(path) });
+            all.push(Template { file: path.clone(), name: name, source: Files.readString(path) });
         } catch (IoError e) {
-            throw TemplateError.At(path.clone(), 0, Files.message(e).clone());
+            throw TemplateError.At(path.clone(), 0, Files.message(e));
         }
     }
     for (t in all) {
@@ -445,7 +445,7 @@ public function generate(input: String, output: String): int32 throws TemplateEr
             Files.createDirectories(Path.parent(target));
             Files.writeString(target, code);
         } catch (IoError e) {
-            throw TemplateError.At(target.clone(), 0, Files.message(e).clone());
+            throw TemplateError.At(target.clone(), 0, Files.message(e));
         }
     }
     return all.length;
@@ -493,7 +493,7 @@ function larimarOf(t: Template, all: Template[], prefix: String): String throws 
     w.line(0, "public function html(${sig.length > 0 ? sig.substring(2) : ""}): String {");
     w.line(1, "let prismaOut: StringBuilder = {};");
     w.line(1, "render(prismaOut${call});");
-    w.line(1, "return prismaOut.toString().clone();");
+    w.line(1, "return prismaOut.toString();");
     w.line(0, "}");
     w.templateClass("Page", "render", t.root, true);
     w.fragments(t.root, all);
@@ -556,9 +556,9 @@ function className(id: String): String {
 /** "id=list rendered=false" -> "list". */
 function fragmentId(args: String): String {
     for (part in args.split(" ")) {
-        if (part.startsWith("id=")) { return part.substring(3).clone(); }
+        if (part.startsWith("id=")) { return part.substring(3); }
     }
-    return args.trim().clone();
+    return args.trim();
 }
 
 /** The module of an output folder: "src/templates" -> "templates". */

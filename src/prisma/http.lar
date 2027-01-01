@@ -296,7 +296,7 @@ public class Form {
     function urlencoded(text: String): void {
         let q: Table = Url.parseQuery(text);
         for (key, value in q.fields) {
-            if (value is String s && !self.fields.containsKey(key)) { self.fields[key.clone()] = s.clone(); }
+            if (value is String s && !self.fields.containsKey(key)) { self.fields[key] = s.clone(); }
         }
     }
 
@@ -343,7 +343,7 @@ public class Form {
                 let file: Upload = self.files[self.files.length - 1];
                 for (i in from..end) { file.data.push(body[i]); }
             } else if (!self.fields.containsKey(name)) {
-                self.fields[name.clone()] = stringOfRange(body, from, end);
+                self.fields[name] = stringOfRange(body, from, end);
             }
             pos = end + delimiter.length;
         }
@@ -370,7 +370,7 @@ function baseName(name: String): String {
         if (c == '/' || c == '\\') { from = i + 1; }
     }
     let b: String = name.substring(from);
-    return b == ".." || b == "." ? "" : b.clone();
+    return b == ".." || b == "." ? "" : b;
 }
 
 /** The value of a cookie in a Cookie header ("a=1; b=2"), or null. */

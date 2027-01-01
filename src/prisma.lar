@@ -111,7 +111,7 @@ public function start(app: Prisma in default): void throws NetError {
     let live: Live = app.live ?? own;
     let setup: Setup in default = {
         routes: app.routes, secret: secret.clone(), sessionMaxAge: app.sessionMaxAge, secure: app.tls != null,
-        origins: app.origins.clone(), live: live, maxSockets: app.maxSockets
+        origins: app.origins, live: live, maxSockets: app.maxSockets
     };
     let maxMessage: int32 = app.maxMessage;
     let maxPending: int32 = app.maxPending;
@@ -210,18 +210,18 @@ public class Router {
      * and its "/:id" is /users/:id; its before("/*", ...) only sees its own paths. "" mounts it as it is.
      */
     function controller(prefix: String, c: Controller in self): void {
-        let outer: String = self.prefix.clone();
+        let outer: String = self.prefix;
         self.prefix = joinPath(outer, prefix).clone();
         c.routes(self);
-        self.prefix = outer.clone();
+        self.prefix = outer;
     }
 
     /** Routes under a prefix, without a class: r.path("/api", (r: Router) -> { r.get("/users", ...); }). */
     function path(prefix: String, group: (Router) -> void): void {
-        let outer: String = self.prefix.clone();
+        let outer: String = self.prefix;
         self.prefix = joinPath(outer, prefix).clone();
         group(self);
-        self.prefix = outer.clone();
+        self.prefix = outer;
     }
 
     /** A route for any method. */
@@ -390,7 +390,7 @@ function readParams(parts: String[], ctx: Context): void {
         if (part.startsWith(":")) {
             let segment: String = path.substring(pos, next);
             let value: String = Url.decode(segment) ?? segment;
-            ctx.params[part.substring(1).clone()] = value.clone();
+            ctx.params[part.substring(1)] = value.clone();
         }
         pos = next + 1;
     }
@@ -632,7 +632,7 @@ public class Context {
      */
     function setSession(name: String, value: String): void {
         self.loadSession();
-        self.sessionData[name.clone()] = value.clone();
+        self.sessionData[name] = value.clone();
         self.sessionChanged = true;
     }
 
@@ -677,7 +677,7 @@ public class Context {
         for (key, value in q.fields) {
             if (value is String v) {
                 if (key == "_exp") { expires = digits(v); }
-                else { self.sessionData[key.clone()] = v.clone(); }
+                else { self.sessionData[key] = v.clone(); }
             }
         }
         if (expires < Time.now() / 1000) { self.sessionData.clear(); }
@@ -716,7 +716,7 @@ public class Context {
             self.queryRead = true;
             let q: Table = Url.parseQuery(self.head.query);
             for (key, value in q.fields) {
-                if (value is String s && !self.queryData.containsKey(key)) { self.queryData[key.clone()] = s.clone(); }
+                if (value is String s && !self.queryData.containsKey(key)) { self.queryData[key] = s.clone(); }
             }
         }
         let v: String? = self.queryData[name];
