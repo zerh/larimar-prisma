@@ -736,7 +736,7 @@ for static files, the `Date` header, an access log, CORS, sending big files by p
 
 ## 15. Measurements
 
-The numbers of the [page](https://zerh.github.io/larimar-prisma/), and how to repeat them. They were taken on
+How fast Prisma is, and how to repeat the test. The numbers were taken on
 January 1, 2027, with Larimar 2.6.3, Prisma 0.2.1 and gcc 13.3 (`-O2`), on a shared virtual machine with Linux and
 two cores of an Intel Xeon at 2.1 GHz. The program is `examples/bench`, with 8 threads.
 

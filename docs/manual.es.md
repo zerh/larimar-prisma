@@ -744,7 +744,7 @@ por partes, SSE, HTTP/2.
 
 ## 15. Mediciones
 
-Los números de la [página](https://zerh.github.io/larimar-prisma/), y cómo repetirlos. Se tomaron el 1 de enero de
+Cuánto rinde Prisma, y cómo repetir la prueba. Los números se tomaron el 1 de enero de
 2027, con Larimar 2.6.3, Prisma 0.2.1 y gcc 13.3 (`-O2`), en una máquina virtual compartida con Linux y dos núcleos
 de un Intel Xeon a 2,1 GHz. El programa es `examples/bench`, con 8 hilos.
 
