@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>g { fill: #4a54c4 } @media (prefers-color-scheme: dark) { g { fill: #b6bffc } }</style>
+  <mask id="light" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+    <path d="M32 9.5L57 54.5H7Z" fill="#fff" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M-4 42L24 34L70 13.5M24 34L70 54.5" fill="none" stroke="#000" stroke-width="6" stroke-linejoin="round"/>
+  </mask>
+  <g mask="url(#light)">
+    <path d="M24 34L-4 42V0H70V13.5Z"/>
+    <path fill-opacity=".6" d="M24 34L70 13.5V54.5Z"/>
+    <path d="M24 34L70 54.5V64H-4V42Z"/>
+  </g>
+</svg>
