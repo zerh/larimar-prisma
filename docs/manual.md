@@ -4,7 +4,7 @@ Prisma is a small web framework for [Larimar](https://zerh.github.io/larimar/), 
 routes with lambdas or with classes, templates that the compiler checks, forms, sessions and static files.
 It runs on `TcpServer` of `std.net`, with HTTP/1.1, keep-alive and optional TLS.
 
-This manual is also [in Spanish](manual.es.md).
+This manual is also [in Spanish](manual.es.md). To learn by making something, the [tutorials](tutorials.md).
 
 ## 1. Getting started
 
@@ -731,7 +731,7 @@ What is the application's:
 
 ### Not yet
 
-A database (separate libraries: `larimar-sqlite`, `larimar-postgres`...), `Last-Modified`/`ETag` and 304
+A database of its own (meanwhile, [tutorial 2](tutorials.md#2-an-application-with-mysql-or-mariadb) uses MySQL, MariaDB or SQLite), `Last-Modified`/`ETag` and 304
 for static files, the `Date` header, an access log, CORS, sending big files by parts, SSE, HTTP/2.
 
 ## 15. Measurements

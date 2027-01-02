@@ -1,0 +1,17 @@
+[Unit]
+Description=Team
+After=network.target mariadb.service
+
+[Service]
+ExecStart=/srv/team/team
+WorkingDirectory=/srv/team
+EnvironmentFile=/etc/team.env
+User=team
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

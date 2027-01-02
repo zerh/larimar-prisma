@@ -1,0 +1,84 @@
+// database: MySQL and MariaDB from Larimar. Each thread opens its own Database; it closes when its memory is freed.
+// The library escapes each value, with the character set of the connection. Every ? of the SQL is a value (a
+// literal ? goes as a value too), and the values are texts: for a number (limit), write "limit ${n}" from an integer.
+
+native interface Mysql "<mysql.h>", "<stdlib.h>", "<string.h>" {
+    type MYSQL released by mysql_close;
+    type MYSQL_RES released by mysql_free_result;
+    type Row = MYSQL_ROW;
+    function mysql_close(db: MYSQL): void;
+    function mysql_free_result(rows: MYSQL_RES): void;
+    function mysql_query(db: MYSQL, sql: String): int32;
+    function mysql_store_result(db: MYSQL): MYSQL_RES?;
+    function mysql_num_fields(rows: MYSQL_RES): uint32;
+    function mysql_fetch_row(rows: MYSQL_RES): Row?;
+    function mysql_errno(db: MYSQL): uint32;
+    function mysql_error(db: MYSQL): String;
+    function free(text: String): void;
+
+    function connect(host: String, port: uint32, user: String, password: String,
+                     name: String): MYSQL? {
+        MYSQL* db = mysql_init(NULL);
+        if (db == NULL) return NULL;
+        mysql_options(db, MYSQL_SET_CHARSET_NAME, "utf8mb4");
+        if (mysql_real_connect(db, host, user, password, name, port, NULL, 0) != NULL) return db;
+        mysql_close(db);
+        return NULL;
+    }
+    function quote(db: MYSQL, value: String): String? released by free {
+        unsigned long length = strlen(value);
+        char* text = malloc(2 * length + 3);
+        if (text == NULL) return NULL;
+        unsigned long end = mysql_real_escape_string(db, text + 1, value, length);
+        if (end == (unsigned long)-1) { free(text); return NULL; }
+        text[0] = '\'';
+        strcpy(text + 1 + end, "'");
+        return text;
+    }
+    function column(row: Row, i: int32): String? { return row[i]; }
+}
+
+public enum DatabaseError { CannotOpen, BadQuery(why: String) }
+
+public class Database {
+    let _db: MYSQL;
+
+    /** Runs one statement; each ? is a value, in order. Gives the rows, with their columns as texts. */
+    function query(sql: String, values: String[]): String?[*][*] throws DatabaseError {
+        let parts: String[*] = sql.split("?");
+        if (parts.length != values.length + 1) { throw DatabaseError.BadQuery { why: "a value for each ?" }; }
+        let text: StringBuilder = {};
+        text.add(parts[0]);
+        for (i in 0..values.length) {
+            let value: String? = Mysql.quote(self._db, values[i]);
+            if (value == null) { throw DatabaseError.BadQuery { why: "a value cannot be quoted" }; }
+            text.add("${value!}${parts[i + 1]}");
+        }
+        let rows: String?[*][*] = [];
+        if (Mysql.mysql_query(self._db, text.toString()) == 0) {
+            let result: MYSQL_RES? = Mysql.mysql_store_result(self._db);
+            if (result != null) {
+                let row: Row? = Mysql.mysql_fetch_row(result!);
+                while (row != null) {
+                    rows.push([]);
+                    for (i in 0..Mysql.mysql_num_fields(result!) as int32) {
+                        let cell: String? = Mysql.column(row!, i);
+                        rows.last.push(cell == null ? null : cell!.clone());
+                    }
+                    row = Mysql.mysql_fetch_row(result!);
+                }
+            }
+        }
+        if (Mysql.mysql_errno(self._db) != 0) {
+            throw DatabaseError.BadQuery { why: Mysql.mysql_error(self._db).clone() };
+        }
+        return rows;
+    }
+}
+
+public function open(host: String, port: uint32, user: String, password: String,
+                     name: String): Database throws DatabaseError {
+    let db: MYSQL? = Mysql.connect(host, port, user, password, name);
+    if (db == null) { throw DatabaseError.CannotOpen; }
+    return Database { _db: db! };
+}

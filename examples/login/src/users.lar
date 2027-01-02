@@ -1,0 +1,13 @@
+// users: who can come in.
+import database { DatabaseError };
+import people { connect };
+
+/** The hash of the password of that email, or null when it is not registered. */
+public function passwordOf(email: String): String? throws DatabaseError {
+    for (row in connect().query("select password from users where email = ?", [email])) { return row[0]; }
+    return null;
+}
+
+public function register(email: String, hash: String): void throws DatabaseError {
+    connect().query("insert into users (email, password) values (?, ?)", [email, hash]);
+}

@@ -1,0 +1,66 @@
+// accounts: sign up, log in and log out.
+import prisma { Router, Context, Controller };
+import database { DatabaseError };
+import failures { failed };
+import passwords { hash, matches };
+import users { passwordOf, register };
+import templates.account as View;
+
+public class Accounts implements Controller {
+    override function routes(r: Router in self): void {
+        r.get("/signup", (ctx: Context) -> { page(ctx, true, "", ""); });
+        r.get("/login", (ctx: Context) -> { page(ctx, false, "", ""); });
+        r.post("/signup", self::signUp);
+        r.post("/login", self::logIn);
+        r.post("/logout", self::logOut);
+    }
+
+    function signUp(ctx: Context): void {
+        let email: String = (ctx.form("email") ?? "").trim().toLowerCase();
+        let password: String = ctx.form("password") ?? "";
+        if (!email.contains("@") || email.length > 190 || password.length < 12) {
+            page(ctx, true, email, "Write your email, and a password of 12 characters or more.");
+            return;
+        }
+        try {
+            if (passwordOf(email) != null) {
+                page(ctx, true, email, "That email already has an account.");
+                return;
+            }
+            register(email, hash(password)!);
+            self.enter(ctx, email);
+        } catch (DatabaseError e) {
+            failed(ctx, e);
+        }
+    }
+
+    function logIn(ctx: Context): void {
+        let email: String = (ctx.form("email") ?? "").trim().toLowerCase();
+        try {
+            if (matches(passwordOf(email), ctx.form("password") ?? "")) {
+                self.enter(ctx, email);
+            } else {
+                page(ctx, false, email, "The email or the password is wrong.");      // not which one
+            }
+        } catch (DatabaseError e) {
+            failed(ctx, e);
+        }
+    }
+
+    /** A new session, with who it is of: the one before does not count anymore. */
+    function enter(ctx: Context, email: String): void {
+        ctx.clearSession();
+        ctx.setSession("user", email);
+        ctx.redirect("/people");
+    }
+
+    function logOut(ctx: Context): void {
+        ctx.clearSession();
+        ctx.redirect("/login");
+    }
+}
+
+function page(ctx: Context, isNew: bool, email: String, problem: String): void {
+    if (problem != "") { ctx.status(422); }
+    ctx.render(View.Page { isNew: isNew, email: email, token: ctx.csrfToken(), problem: problem });
+}

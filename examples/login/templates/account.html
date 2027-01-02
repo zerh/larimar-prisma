@@ -1,0 +1,27 @@
+{@bool isNew}
+{@String email}
+{@String token}
+{@String problem}
+{#include base}
+{#title}{#if isNew}Sign up{#else}Log in{/if}{/title}
+<h1 class="text-2xl font-bold">{#if isNew}Sign up{#else}Log in{/if}</h1>
+
+{#if problem.length > 0}
+<p role="alert" class="my-3 text-red-600 dark:text-red-400">{problem}</p>
+{/if}
+<form method="post" class="my-4 grid gap-3">
+  <input type="hidden" name="_csrf" value="{token}">
+  <input name="email" type="email" value="{email}" placeholder="Email" aria-label="Email"
+         autocomplete="username" maxlength="190" required
+         class="rounded-lg p-3 bg-slate-100 dark:bg-slate-800">
+  <input name="password" type="password" placeholder="Password" aria-label="Password"
+         autocomplete="{isNew ? "new-password" : "current-password"}" required
+         class="rounded-lg p-3 bg-slate-100 dark:bg-slate-800">
+  <button class="rounded-lg p-3 bg-indigo-600 text-white">{#if isNew}Sign up{#else}Log in{/if}</button>
+</form>
+{#if isNew}
+<a class="underline" href="/login">I already have an account</a>
+{#else}
+<a class="underline" href="/signup">I do not have an account</a>
+{/if}
+{/include}

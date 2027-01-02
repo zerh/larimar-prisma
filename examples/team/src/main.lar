@@ -1,0 +1,75 @@
+// A team kept in MySQL or MariaDB: a list, and a form that adds to it. It is the tutorial 2.
+//
+//   Debian and Ubuntu: apt install libmariadb-dev
+//   sudo mariadb < team.sql
+//   DB_PASSWORD=change-me larimar prisma dev        (here, in examples/team; then http://localhost:8080/people)
+
+import prisma;
+import prisma { Router, Context, Controller };
+import std.net { NetError };
+import std.net as Net;
+import std.io.console as Console;
+import database { DatabaseError };
+import models { Person };
+import people { everyone, add };
+import templates.people as View;
+
+class People implements Controller {
+    override function routes(r: Router in self): void {
+        r.csrf();
+        r.get("/", self::list);
+        r.post("/", self::create);
+    }
+
+    function list(ctx: Context): void { self.page(ctx, ""); }
+
+    function create(ctx: Context): void {
+        let name: String = (ctx.form("name") ?? "").trim();
+        let role: String = (ctx.form("role") ?? "").trim();
+        if (name == "" || role == "" || name.length > 80 || role.length > 80) {
+            ctx.status(422);
+            self.page(ctx, "Write a name and a role, of up to 80 characters.");
+            return;
+        }
+        try {
+            add(name, role);
+            ctx.redirect("/people");
+        } catch (DatabaseError e) {
+            self.failed(ctx, e);
+        }
+    }
+
+    function page(ctx: Context, problem: String): void {
+        try {
+            let people: Person[*] = everyone();
+            ctx.render(View.Page { people: people, token: ctx.csrfToken(), problem: problem });
+        } catch (DatabaseError e) {
+            self.failed(ctx, e);
+        }
+    }
+
+    /** What happened goes to the error output of the server; the person only sees that it is not their fault. */
+    function failed(ctx: Context, e: DatabaseError): void {
+        switch (e) {
+            case CannotOpen -> Console.printError("database: cannot connect");
+            case BadQuery { why } -> Console.printError("database: ${why}");
+        }
+        ctx.status(503);
+        ctx.text("We cannot reach our data right now. Try again in a moment.");
+    }
+}
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.controller("/people", People {});
+            }
+        });
+    } catch (NetError e) {
+        println("prisma: ${Net.message(e)}");
+        return 1;
+    }
+    return 0;
+}

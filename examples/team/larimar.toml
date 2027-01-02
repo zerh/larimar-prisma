@@ -1,0 +1,10 @@
+[project]
+name = "team"
+main = "src/main.lar"
+
+[dependencies]
+prisma = "../.."
+
+[c]
+include = ["/usr/include/mariadb"]
+system = ["mariadb"]

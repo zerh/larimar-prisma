@@ -177,10 +177,11 @@
     <div class="wrap">
       <a class="brand" href="./">
         <picture><source srcset="logo-light.svg" media="(prefers-color-scheme: light)"><img src="logo.svg" width="30" height="30" alt=""></picture>
-        Larimar Prisma
+        <span><span class="hide-small">Larimar </span>Prisma</span>
       </a>
       <nav>
         <a href="manual.html" data-t="manual">Manual</a>
+        <a href="manual.html?doc=tutorials" data-t="tutorials">Tutorials</a>
         <a class="hide-small" href="https://github.com/zerh/larimar-prisma">GitHub</a>
         <a class="hide-small" href="https://zerh.github.io/larimar/">Larimar</a>
         <button type="button" class="lang" aria-label="Español / English">ES</button>
@@ -373,6 +374,7 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
       <span data-t="foot">Larimar Prisma, part of the Larimar family.</span>
       <nav>
         <a href="manual.html" data-t="manual">Manual</a>
+        <a href="manual.html?doc=tutorials" data-t="tutorials">Tutorials</a>
         <a href="https://github.com/zerh/larimar-prisma">GitHub</a>
         <a href="https://zerh.github.io/larimar/">Larimar</a>
       </nav>
@@ -384,7 +386,7 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
     // then the browser's, then English. And the search of the example, as its server would answer it.
     (function () {
       var ES = {
-        manual: 'Manual', title: 'Tu app web, compilada a C.',
+        manual: 'Manual', tutorials: 'Tutoriales', title: 'Tu app web, compilada a C.',
         lead: 'Rutas, plantillas tipadas, sesiones y WebSockets, en un programa pequeño que arranca en cerca de un milisegundo y no necesita nada instalado.',
         start: 'Empezar', read: 'Leer el manual', 'h-start': 'Empezar',
         n1b: '120.000', n1: 'respuestas por segundo, en un núcleo', n2b: '3 MB', n2: 'de memoria sirviendo JSON',

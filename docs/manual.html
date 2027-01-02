@@ -508,6 +508,8 @@
       </a>
       <nav class="nav-links">
         <a href="index.html#start" data-t="features">Start</a>
+        <a href="manual.html" data-t="manual">Manual</a>
+        <a href="manual.html?doc=tutorials" data-t="tutorials">Tutorials</a>
         <a href="https://github.com/zerh/larimar-prisma" target="_blank" rel="noopener">GitHub</a>
         <a href="https://zerh.github.io/larimar/" data-t="memory">Larimar</a>
       </nav>
@@ -541,15 +543,17 @@
     // page (ES / EN, remembered in 'larimar-lang'), then the browser's, then English.
     (function () {
       var REPO = 'https://raw.githubusercontent.com/zerh/larimar-prisma/main/docs/';
-      var FILES = { en: 'manual.md', es: 'manual.es.md' };
+      // manual.html shows the manual; manual.html?doc=tutorials, the tutorials
+      var DOC = new URLSearchParams(location.search).get('doc') === 'tutorials' ? 'tutorials' : 'manual';
+      var FILES = { en: DOC + '.md', es: DOC + '.es.md' };
       var KEY = 'larimar-lang';
       var WORDS = {
-        en: { features: 'Start', memory: 'Larimar', concurrency: '', tools: '', install: 'Install',
-              contents: 'Contents', search: 'Search the manual', loading: 'Loading the manual…',
-              failed: 'The manual could not be loaded. Read it on GitHub: ', copy: 'Copy', nothing: 'Nothing found' },
-        es: { features: 'Empezar', memory: 'Larimar', concurrency: '', tools: '', install: 'Instalar',
-              contents: 'Contenido', search: 'Buscar en el manual', loading: 'Cargando el manual…',
-              failed: 'No se pudo cargar el manual. Léelo en GitHub: ', copy: 'Copiar', nothing: 'No se encontró nada' }
+        en: { features: 'Start', manual: 'Manual', tutorials: 'Tutorials', titles: { manual: 'Prisma Manual', tutorials: 'Prisma Tutorials' }, memory: 'Larimar', concurrency: '', tools: '', install: 'Install',
+              contents: 'Contents', search: 'Search', loading: 'Loading…',
+              failed: 'This page could not be loaded. Read it on GitHub: ', copy: 'Copy', nothing: 'Nothing found' },
+        es: { features: 'Empezar', manual: 'Manual', tutorials: 'Tutoriales', titles: { manual: 'Manual de Prisma', tutorials: 'Tutoriales de Prisma' }, memory: 'Larimar', concurrency: '', tools: '', install: 'Instalar',
+              contents: 'Contenido', search: 'Buscar', loading: 'Cargando…',
+              failed: 'No se pudo cargar esta página. Léela en GitHub: ', copy: 'Copiar', nothing: 'No se encontró nada' }
       };
       var article = document.getElementById('manual');
       var SKELETON = article.innerHTML;
@@ -575,6 +579,7 @@
       function words() {
         var w = WORDS[lang];
         document.documentElement.lang = lang;
+        document.title = w.titles[DOC];
         document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = w[el.getAttribute('data-t')]; });
         document.querySelectorAll('[data-t-placeholder]').forEach(function (el) { el.placeholder = w[el.getAttribute('data-t-placeholder')]; });
         var toggle = document.querySelector('.lang-toggle');
@@ -648,8 +653,8 @@
           },
           link: function (href, title, text) {
             var url = href || '';
-            var other = url.match(/^(?:\.\/)?(manual(?:\.es)?\.md)(#.*)?$/);       // the other language: this page
-            if (other) { return '<a href="manual.html?lang=' + (other[1] === 'manual.md' ? 'en' : 'es') + (other[2] || '') + '">' + text + '</a>'; }
+            var other = url.match(/^(?:\.\/)?(manual|tutorials)(\.es)?\.md(#.*)?$/);       // shown by this page
+            if (other) { return '<a href="manual.html?' + (other[1] === 'tutorials' ? 'doc=tutorials&amp;' : '') + 'lang=' + (other[2] ? 'es' : 'en') + (other[3] || '') + '">' + text + '</a>'; }
             if (!/^(https?:|mailto:|#)/.test(url)) { url = 'https://github.com/zerh/larimar-prisma/blob/main/docs/' + url.replace(/^\.\//, ''); }   // relative to docs/
             var outside = /^https?:/.test(url) ? ' target="_blank" rel="noopener"' : '';
             return '<a href="' + url + '"' + (title ? ' title="' + title + '"' : '') + outside + '>' + text + '</a>';
@@ -793,7 +798,7 @@
       document.querySelector('.lang-toggle').addEventListener('click', function () {
         lang = lang === 'es' ? 'en' : 'es';
         try { localStorage.setItem(KEY, lang); } catch (e) { }
-        history.replaceState(null, '', location.pathname);
+        history.replaceState(null, '', location.pathname + (DOC === 'tutorials' ? '?doc=tutorials' : ''));
         load();
       });
       document.querySelector('.toc-toggle').addEventListener('click', function (e) {

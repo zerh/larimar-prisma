@@ -1,0 +1,21 @@
+// people: what the application asks the database.
+import std.os as Os;
+import database { open, Database, DatabaseError };
+import models { Person };
+
+/** A connection for this request: it closes by itself when the function that asked for it ends. */
+function connect(): Database throws DatabaseError {
+    return open("127.0.0.1", 3306, "team", Os.env("DB_PASSWORD") ?? "", "team");
+}
+
+public function everyone(): Person[*] throws DatabaseError {
+    let people: Person[*] = [];
+    for (row in connect().query("select name, role from people order by name", [])) {
+        people.push(Person { name: row[0]!, role: row[1]! });
+    }
+    return people;
+}
+
+public function add(name: String, role: String): void throws DatabaseError {
+    connect().query("insert into people (name, role) values (?, ?)", [name, role]);
+}

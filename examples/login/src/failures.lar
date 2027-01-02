@@ -1,0 +1,14 @@
+// failures: what to answer when the database does not.
+import prisma { Context };
+import std.io.console as Console;
+import database { DatabaseError };
+
+/** What happened goes to the error output of the server; the person only sees that it is not their fault. */
+public function failed(ctx: Context, e: DatabaseError): void {
+    switch (e) {
+        case CannotOpen -> Console.printError("database: cannot connect");
+        case BadQuery { why } -> Console.printError("database: ${why}");
+    }
+    ctx.status(503);
+    ctx.text("We cannot reach our data right now. Try again in a moment.");
+}
