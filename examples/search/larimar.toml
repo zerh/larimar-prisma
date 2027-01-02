@@ -4,3 +4,6 @@ main = "src/main.lar"
 
 [dependencies]
 prisma = "../.."
+
+[c]
+system = ["sqlite3"]

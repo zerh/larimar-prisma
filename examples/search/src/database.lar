@@ -1,0 +1,32 @@
+// database: the few functions of SQLite (a C library) this example uses, and query(), which hides them.
+
+native interface Sqlite "<sqlite3.h>" {
+    type sqlite3 released by sqlite3_close;               // its memory closes it
+    function sqlite3_open(path: String, db: void*): int32;
+    function sqlite3_close(db: sqlite3): int32;
+    function sqlite3_exec(db: sqlite3, sql: String, row: (void*, int32, String[], String?[]) -> int32,
+                          data: void*, error: void*): int32;
+    function open_file(path: String): sqlite3? {
+        sqlite3* db = NULL;
+        if (sqlite3_open(path, &db) == SQLITE_OK) return db;
+        sqlite3_close(db);
+        return NULL;
+    }
+}
+
+/**
+ * The rows of a query without parameters, each one with its columns as texts. The file closes when it returns.
+ * If it cannot be read it is a panic: Prisma answers that request with a 500, and the server goes on.
+ */
+public function query(file: String, sql: String): String[*][*] {
+    let rows: String[*][*] = [];
+    let db: sqlite3? = Sqlite.open_file(file);
+    if (db == null) { panic("cannot open ${file}"); }
+    let take: (void*, int32, String[], String?[]) -> int32 = (data, count, values, columns) -> {
+        rows.push([]);
+        for (i in 0..count) { rows.last.push(values[i].clone()); }
+        return 0;
+    };
+    if (Sqlite.sqlite3_exec(db!, sql, take, take, null) != 0) { panic("cannot read ${file}: ${sql}"); }
+    return rows;
+}

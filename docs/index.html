@@ -109,6 +109,11 @@
     .s { color: var(--string); }
     .t { color: var(--type); }
     .c { color: var(--muted); }
+    .tabs { display: flex; gap: 0.4rem; margin: -0.35rem 0 0.9rem -0.6rem; }
+    .tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
+    .tabs button:hover { color: var(--text); }
+    .tabs button[aria-selected="true"] { background: var(--field); border-color: var(--line); color: var(--text); }
+    .pane-code .sim { margin-top: 1.2rem; }
     .window { background: var(--window); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
     .window-bar { background: var(--window-bar); border-bottom: 1px solid var(--line); color: var(--muted); font: 400 0.72rem "JetBrains Mono", monospace; padding: 0.4rem 0.7rem; }
     .app { padding: 1.1rem 1.2rem 0.5rem; min-height: 17.5rem; }
@@ -239,8 +244,13 @@
 &lt;/ul&gt;</pre>
         </div>
         <div class="pane pane-code">
-          <p class="pane-name">src/main.lar</p>
-<pre><span class="k">import</span> templates.people <span class="k">as</span> <span class="t">View</span>;
+          <div class="tabs" role="tablist" aria-label="examples/search">
+            <button type="button" role="tab" id="tab-main" aria-controls="code-main" aria-selected="true">src/main.lar</button>
+            <button type="button" role="tab" id="tab-team" aria-controls="code-team" aria-selected="false" tabindex="-1">src/team.lar</button>
+          </div>
+          <div role="tabpanel" id="code-main" aria-labelledby="tab-main">
+<pre><span class="k">import</span> team { team };
+<span class="k">import</span> templates.people <span class="k">as</span> <span class="t">View</span>;
 
 <span class="k">class</span> <span class="t">People</span> <span class="k">implements</span> <span class="t">Controller</span> {
     <span class="k">override</span> <span class="k">function</span> routes(r: <span class="t">Router</span> <span class="k">in</span> <span class="k">self</span>): <span class="k">void</span> {
@@ -254,7 +264,6 @@
 
     <span class="k">function</span> search(ctx: <span class="t">Context</span>): <span class="k">void</span> {
         <span class="k">let</span> q: <span class="t">String</span> = (ctx.query(<span class="s">"q"</span>) ?? <span class="s">""</span>).toLowerCase();
-        <span class="c">// team(): the people, from your database</span>
         <span class="k">let</span> found: <span class="t">Person</span>[*] = team()
             .filter(p -&gt; p.name.toLowerCase().contains(q));
         ctx.render(<span class="t">View</span>.<span class="t">Results</span> { people: found });
@@ -267,6 +276,21 @@ prisma.start({
         r.controller(<span class="s">"/people"</span>, <span class="t">People</span> {});
     }
 });</pre>
+          </div>
+          <div role="tabpanel" id="code-team" aria-labelledby="tab-team" hidden>
+<pre><span class="k">import</span> models { <span class="t">Person</span> };
+<span class="k">import</span> database { query };
+
+<span class="k">public</span> <span class="k">function</span> team(): <span class="t">Person</span>[*] {
+    <span class="k">let</span> people: <span class="t">Person</span>[*] = [];
+    <span class="k">for</span> (row <span class="k">in</span> query(<span class="s">"people.db"</span>,
+                      <span class="s">"select name, role from people"</span>)) {
+        people.push(<span class="t">Person</span> { name: row[0], role: row[1] });
+    }
+    <span class="k">return</span> people;
+}</pre>
+            <p class="sim" data-t-html="sqlite">The people come from SQLite, a C library. Larimar becomes C, so it calls it <a href="https://github.com/zerh/larimar-prisma/blob/main/examples/search/src/database.lar">directly</a>.</p>
+          </div>
         </div>
       </div>
     </div>
@@ -370,6 +394,7 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         how: 'Una app pequeña en un núcleo de un Xeon a 2,1 GHz, con 64 conexiones abiertas. <a href="manual.html?lang=es#15-mediciones">Cómo se midió</a>',
         find: 'Buscar personas', only: 'solo la lista',
         sim: 'Escribe un nombre. Esta página no tiene servidor, así que aquí está simulado; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">el de verdad</a> está en los ejemplos.',
+        sqlite: 'Las personas vienen de SQLite, una librería de C. Larimar se convierte en C, así que la llama <a href="https://github.com/zerh/larimar-prisma/blob/main/examples/search/src/database.lar">directamente</a>.',
         s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar', copy: 'Copiar', copied: 'Copiado',
         needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior; la 2.6.3 es la de los números de arriba.',
         'h-editor': 'Tu editor ya habla Larimar',
@@ -426,6 +451,26 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         log.textContent = typed ? 'GET /people/search?q=' + encodeURIComponent(field.value) + ' → ' + words.only : 'GET /people';
       }
       field.addEventListener('input', function () { typed = true; search(); });
+
+      // the files of the example: a click, or the arrows of the keyboard
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs button'));
+      function open(tab) {
+        tabs.forEach(function (t) {
+          var on = t === tab;
+          t.setAttribute('aria-selected', on ? 'true' : 'false');
+          t.tabIndex = on ? 0 : -1;
+          document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+        });
+      }
+      tabs.forEach(function (t, i) {
+        t.addEventListener('click', function () { open(t); });
+        t.addEventListener('keydown', function (e) {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') { return; }
+          var next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+          open(next);
+          next.focus();
+        });
+      });
 
       document.querySelectorAll('.copy').forEach(function (b) {
         b.addEventListener('click', function () {

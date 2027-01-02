@@ -1,5 +1,8 @@
 // A search that answers while you type: one template gives the page, and its fragment only the list (htmx).
 //
+// The people come from SQLite, a C library: it needs its header (Linux: apt install libsqlite3-dev; macOS has it).
+//
+//   sqlite3 people.db < people.sql
 //   larimar prisma dev          (here, in examples/search; then http://localhost:8080/people)
 
 import prisma;
@@ -7,13 +10,8 @@ import prisma { Router, Context, Controller };
 import std.net { NetError };
 import std.net as Net;
 import models { Person };
+import team { team };
 import templates.people as View;
-
-/** Who works here: in a real application, a database. */
-function team(): Person[*] {
-    return [Person { name: "Ana Peralta", role: "Backend" }, Person { name: "Luis Santana", role: "Design" },
-            Person { name: "Eva Montero", role: "Data" }, Person { name: "Juan Rosario", role: "Backend" }];
-}
 
 class People implements Controller {
     override function routes(r: Router in self): void {
@@ -27,7 +25,6 @@ class People implements Controller {
 
     function search(ctx: Context): void {
         let q: String = (ctx.query("q") ?? "").toLowerCase();
-        // team(): the people, from your database
         let found: Person[*] = team()
             .filter(p -> p.name.toLowerCase().contains(q));
         ctx.render(View.Results { people: found });
