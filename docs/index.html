@@ -32,7 +32,7 @@
       --code-bg: #0b0f14;
       --code: #c9cdd6;
       --string: #9fe0c0;
-      --type: #f0c987;
+      --type: #f0c987; --tag: #7dd3fc;
       --window: #12171e;
       --window-bar: #1a2029;
       --field: #1e2633;
@@ -52,7 +52,7 @@
         --code-bg: #f3f4fb;
         --code: #2b3040;
         --string: #0f7350;
-        --type: #8f5400;
+        --type: #8f5400; --tag: #17679b;
         --window: #ffffff;
         --window-bar: #e9ebf4;
         --field: #eff1f8;
@@ -109,6 +109,7 @@
     .s { color: var(--string); }
     .t { color: var(--type); }
     .c { color: var(--muted); }
+    .g { color: var(--tag); }
     .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: -0.35rem 0 0.9rem -0.6rem; }
     .tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
     .tabs button:hover { color: var(--text); }
@@ -251,22 +252,22 @@ prisma.start({
 });</pre>
           </div>
           <div role="tabpanel" id="code-people" aria-labelledby="tab-people" hidden>
-<pre>&lt;input name=<span class="s">"q"</span> placeholder=<span class="s">"Search people"</span>
+<pre>&lt;<span class="g">input</span> name=<span class="s">"q"</span> placeholder=<span class="s">"Search people"</span>
        <span class="k">hx-get</span>=<span class="s">"/people/search"</span> <span class="k">hx-trigger</span>=<span class="s">"input"</span>
        <span class="k">hx-target</span>=<span class="s">"#people"</span>
        class=<span class="s">"w-full rounded-lg p-3
               bg-slate-100 dark:bg-slate-800"</span>&gt;
 
-&lt;ul id=<span class="s">"people"</span> class=<span class="s">"divide-y divide-slate-500/20"</span>&gt;
+&lt;<span class="g">ul</span> id=<span class="s">"people"</span> class=<span class="s">"divide-y divide-slate-500/20"</span>&gt;
   <span class="t">{#fragment id=results}</span>
   <span class="t">{#for p in people}</span>
-  &lt;li class=<span class="s">"flex justify-between py-3"</span>&gt;
-    &lt;b class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/b&gt;
-    &lt;span class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/span&gt;
-  &lt;/li&gt;
+  &lt;<span class="g">li</span> class=<span class="s">"flex justify-between py-3"</span>&gt;
+    &lt;<span class="g">b</span> class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/<span class="g">b</span>&gt;
+    &lt;<span class="g">span</span> class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/<span class="g">span</span>&gt;
+  &lt;/<span class="g">li</span>&gt;
   <span class="t">{/for}</span>
   <span class="t">{/fragment}</span>
-&lt;/ul&gt;</pre>
+&lt;/<span class="g">ul</span>&gt;</pre>
           </div>
           <div role="tabpanel" id="code-team" aria-labelledby="tab-team" hidden>
 <pre><span class="k">import</span> models { <span class="t">Person</span> };
