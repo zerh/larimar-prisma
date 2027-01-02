@@ -108,6 +108,7 @@
     .k { color: var(--accent); }
     .s { color: var(--string); }
     .t { color: var(--type); }
+    .c { color: var(--muted); }
     .window { background: var(--window); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
     .window-bar { background: var(--window-bar); border-bottom: 1px solid var(--line); color: var(--muted); font: 400 0.72rem "JetBrains Mono", monospace; padding: 0.4rem 0.7rem; }
     .app { padding: 1.1rem 1.2rem 0.5rem; min-height: 17.5rem; }
@@ -253,8 +254,9 @@
 
     <span class="k">function</span> search(ctx: <span class="t">Context</span>): <span class="k">void</span> {
         <span class="k">let</span> q: <span class="t">String</span> = (ctx.query(<span class="s">"q"</span>) ?? <span class="s">""</span>).toLowerCase();
-        <span class="k">let</span> found: <span class="t">Person</span>[*] = team().filter((p) -&gt;
-            p.name.toLowerCase().contains(q));
+        <span class="c">// team(): the people, from your database</span>
+        <span class="k">let</span> found: <span class="t">Person</span>[*] = team()
+            .filter(p -&gt; p.name.toLowerCase().contains(q));
         ctx.render(<span class="t">View</span>.<span class="t">Results</span> { people: found });
     }
 }

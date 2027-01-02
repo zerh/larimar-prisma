@@ -27,8 +27,9 @@ class People implements Controller {
 
     function search(ctx: Context): void {
         let q: String = (ctx.query("q") ?? "").toLowerCase();
-        let found: Person[*] = team().filter((p) ->
-            p.name.toLowerCase().contains(q));
+        // team(): the people, from your database
+        let found: Person[*] = team()
+            .filter(p -> p.name.toLowerCase().contains(q));
         ctx.render(View.Results { people: found });
     }
 }
