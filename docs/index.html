@@ -98,15 +98,19 @@
     /* the example: the application that runs and its template on the left, its code on the right */
     .demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 4rem; }
     .pane { background: var(--code-bg); padding: 1.25rem 1.4rem; min-width: 0; overflow-x: auto; }
-    .pane-code { grid-column: 2; grid-row: 1 / 3; }
-    .pane-name { font: 500 0.75rem "JetBrains Mono", monospace; color: var(--muted); margin-bottom: 0.75rem; }
+    /* the files one over another: the block is as tall as the longest, and nothing moves when changing */
+    .pane { display: flex; flex-direction: column; }
+    .window { flex: 1; }
+    .panels { display: grid; }
+    .panels > div { grid-area: 1 / 1; min-width: 0; overflow-x: auto; }
+    .panels > [hidden] { display: block; visibility: hidden; }
     pre { font: 400 0.78rem/1.7 "JetBrains Mono", monospace; color: var(--code); }
     .k { color: var(--accent); }
     .s { color: var(--string); }
     .t { color: var(--type); }
     .c { color: var(--muted); }
     .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: -0.35rem 0 0.9rem -0.6rem; }
-    .tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
+    .tabs button { scroll-margin-top: 5rem; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
     .tabs button:hover { color: var(--text); }
     .tabs button[aria-selected="true"] { background: var(--field); border-color: var(--line); color: var(--text); }
     .window { background: var(--window); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -120,7 +124,8 @@
     .app li + li { border-top: 1px solid var(--line); }
     .app li b { font-weight: 500; }
     .app li span { color: var(--muted); }
-    .log { font: 400 0.8rem "JetBrains Mono", monospace; color: var(--string); margin-top: 0.9rem; min-height: 1.6em; }
+    .log { font: 400 0.8rem "JetBrains Mono", monospace; color: var(--string); margin-top: 0.9rem; min-height: 1.6em; line-height: 1.6; }
+    .log button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; }
     .sim { color: var(--muted); font-size: 0.85rem; margin-top: 0.3rem; }
 
     section { padding: 3.5rem 0; border-top: 1px solid var(--line); }
@@ -159,7 +164,6 @@
       .hero picture { order: -1; }
       .hero-logo { max-width: 8rem; margin: 0; }
               .demo, .two, .why { grid-template-columns: minmax(0, 1fr); }
-      .pane-code { grid-column: 1; grid-row: auto; }
       .step { grid-template-columns: minmax(0, 1fr) auto; }
       .step span { display: none; }
     }
@@ -207,33 +211,16 @@
               <ul id="people"></ul>
             </div>
           </div>
-          <p class="log" id="log" aria-live="polite"></p>
+          <p class="log"><span id="log" aria-live="polite"></span> <button type="button" id="to-template" data-t="only" hidden>only the fragment results</button></p>
           <p class="sim" data-t-html="sim">Type a name. This page has no server, so here it is simulated; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">the real one</a> is in the examples.</p>
-        </div>
-        <div class="pane">
-          <p class="pane-name">templates/people.html</p>
-<pre>&lt;input name=<span class="s">"q"</span> placeholder=<span class="s">"Search people"</span>
-       <span class="k">hx-get</span>=<span class="s">"/people/search"</span> <span class="k">hx-trigger</span>=<span class="s">"input"</span>
-       <span class="k">hx-target</span>=<span class="s">"#people"</span>
-       class=<span class="s">"w-full rounded-lg p-3
-              bg-slate-100 dark:bg-slate-800"</span>&gt;
-
-&lt;ul id=<span class="s">"people"</span> class=<span class="s">"divide-y divide-slate-500/20"</span>&gt;
-  <span class="t">{#fragment id=results}</span>
-  <span class="t">{#for p in people}</span>
-  &lt;li class=<span class="s">"flex justify-between py-3"</span>&gt;
-    &lt;b class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/b&gt;
-    &lt;span class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/span&gt;
-  &lt;/li&gt;
-  <span class="t">{/for}</span>
-  <span class="t">{/fragment}</span>
-&lt;/ul&gt;</pre>
         </div>
         <div class="pane pane-code">
           <div class="tabs" role="tablist" aria-label="examples/search">
-            <button type="button" role="tab" id="tab-main" aria-controls="code-main" aria-selected="true">src/main.lar</button>
-            <button type="button" role="tab" id="tab-team" aria-controls="code-team" aria-selected="false" tabindex="-1">src/team.lar</button>
+            <button type="button" role="tab" id="tab-main" aria-controls="code-main" aria-selected="true">main.lar</button>
+            <button type="button" role="tab" id="tab-people" aria-controls="code-people" aria-selected="false" tabindex="-1">people.html</button>
+            <button type="button" role="tab" id="tab-team" aria-controls="code-team" aria-selected="false" tabindex="-1">team.lar</button>
           </div>
+          <div class="panels">
           <div role="tabpanel" id="code-main" aria-labelledby="tab-main">
 <pre><span class="k">import</span> team { team };
 <span class="k">import</span> templates.people <span class="k">as</span> <span class="t">View</span>;
@@ -263,6 +250,24 @@ prisma.start({
     }
 });</pre>
           </div>
+          <div role="tabpanel" id="code-people" aria-labelledby="tab-people" hidden>
+<pre>&lt;input name=<span class="s">"q"</span> placeholder=<span class="s">"Search people"</span>
+       <span class="k">hx-get</span>=<span class="s">"/people/search"</span> <span class="k">hx-trigger</span>=<span class="s">"input"</span>
+       <span class="k">hx-target</span>=<span class="s">"#people"</span>
+       class=<span class="s">"w-full rounded-lg p-3
+              bg-slate-100 dark:bg-slate-800"</span>&gt;
+
+&lt;ul id=<span class="s">"people"</span> class=<span class="s">"divide-y divide-slate-500/20"</span>&gt;
+  <span class="t">{#fragment id=results}</span>
+  <span class="t">{#for p in people}</span>
+  &lt;li class=<span class="s">"flex justify-between py-3"</span>&gt;
+    &lt;b class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/b&gt;
+    &lt;span class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/span&gt;
+  &lt;/li&gt;
+  <span class="t">{/for}</span>
+  <span class="t">{/fragment}</span>
+&lt;/ul&gt;</pre>
+          </div>
           <div role="tabpanel" id="code-team" aria-labelledby="tab-team" hidden>
 <pre><span class="k">import</span> models { <span class="t">Person</span> };
 
@@ -275,6 +280,7 @@ prisma.start({
         <span class="t">Person</span> { name: <span class="s">"Juan Rosario"</span>, role: <span class="s">"Backend"</span> }
     ];
 }</pre>
+          </div>
           </div>
         </div>
       </div>
@@ -376,7 +382,7 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         lead: 'Rutas, plantillas tipadas, sesiones y WebSockets, en un programa pequeño que no necesita nada instalado.',
         start: 'Empezar', read: 'Leer el manual', 'h-start': 'Empezar',
         how: 'Un solo archivo de 280 KB. Arranca en 1,3 ms y usa unos 3 MB de memoria. <a href="manual.html?lang=es#15-mediciones">Cómo se midió</a>',
-        find: 'Buscar personas', only: 'solo la lista',
+        find: 'Buscar personas', only: 'solo el fragmento results',
         sim: 'Escribe un nombre. Esta página no tiene servidor, así que aquí está simulado; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">el de verdad</a> está en los ejemplos.',
         s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar', copy: 'Copiar', copied: 'Copiado',
         needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior; la 2.6.3 es la de los números de arriba.',
@@ -400,12 +406,13 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         a6: 'Desarrollo que se reinicia', b6: '<code>larimar prisma dev</code> compila y vuelve a correr al guardar; si falla, sigue el servidor que corría.',
         foot: 'Larimar Prisma, de la familia Larimar.'
       };
-      var EN = { only: 'only the list', copied: 'Copied' };
+      var EN = { copied: 'Copied' };
       document.querySelectorAll('[data-t]').forEach(function (e) { EN[e.dataset.t] = e.textContent; });
       document.querySelectorAll('[data-t-html]').forEach(function (e) { EN[e.dataset.tHtml] = e.innerHTML; });
       var words = EN;
       var button = document.querySelector('.lang');
       var field = document.getElementById('q'), list = document.getElementById('people'), log = document.getElementById('log');
+      var toTemplate = document.getElementById('to-template');
 
       function show(lang) {
         words = lang === 'es' ? ES : EN;
@@ -431,7 +438,8 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
           row.append(name, role);
           list.append(row);
         });
-        log.textContent = typed ? 'GET /people/search?q=' + encodeURIComponent(field.value) + ' → ' + words.only : 'GET /people';
+        log.textContent = typed ? 'GET /people/search?q=' + encodeURIComponent(field.value) + ' →' : 'GET /people';
+        toTemplate.hidden = !typed;
       }
       field.addEventListener('input', function () { typed = true; search(); });
 
@@ -453,6 +461,14 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
           open(next);
           next.focus();
         });
+      });
+
+      // what the search answers is in the template: its tab
+      toTemplate.addEventListener('click', function () {
+        var tab = document.getElementById('tab-people');
+        open(tab);
+        tab.focus({ preventScroll: true });
+        tab.scrollIntoView({ block: 'nearest' });
       });
 
       document.querySelectorAll('.copy').forEach(function (b) {
