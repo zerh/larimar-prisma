@@ -475,6 +475,27 @@
       .manual-body { padding: 3.5rem 1rem 5rem; }
       .manual-body .anchor { display: none; }
     }
+    /* the day: the manual follows the system, like the page */
+    :root { color-scheme: dark; }
+    @media (prefers-color-scheme: light) {
+      :root {
+        color-scheme: light;
+        --bg-dark: #fbfbfe; --bg-card: #ffffff; --border-color: #dcdfea;
+        --larimar: #4a54c4; --larimar-light: #4a54c4; --text-main: #14171f; --text-muted: #586172;
+      }
+      header, footer { background: rgba(251, 251, 254, 0.9); }
+      .btn-ghost:hover { border-color: #b9bfd2; background-color: #eff1f8; }
+      .code-block, .manual-body th, .manual-body .md-copy, .toc-search { background: #f3f4fb; }
+      .toc-toggle { background: rgba(255, 255, 255, 0.95); }
+      .manual-body { color: #2b3040; }
+      .lt-knob { background: rgba(74, 84, 196, 0.14); border-color: rgba(74, 84, 196, 0.4); }
+      .tok-type { color: #0f7350; }
+      .tok-str { color: #8f5400; }
+      .tok-num { color: #b3264a; }
+      .tok-com { color: #6a7385; }
+      .tok-fn, .tok-wait { color: #17679b; }
+      .tok-punct { color: #586172; }
+    }
   </style>
 </head>
 <body class="manual-page">
@@ -482,8 +503,8 @@
   <header>
     <div class="nav-container">
       <a href="index.html" style="display: flex; align-items: center; gap: 0.6rem; font-weight: 700; font-size: 1.125rem;">
-        <img class="logo-mark" src="logo.svg" width="32" height="32" alt="">
-        Prisma
+        <picture><source srcset="logo-light.svg" media="(prefers-color-scheme: light)"><img class="logo-mark" src="logo.svg" width="32" height="32" alt=""></picture>
+        Larimar Prisma
       </a>
       <nav class="nav-links">
         <a href="index.html#start" data-t="features">Start</a>

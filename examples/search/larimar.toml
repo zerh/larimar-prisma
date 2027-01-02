@@ -1,0 +1,6 @@
+[project]
+name = "search"
+main = "src/main.lar"
+
+[dependencies]
+prisma = "../.."

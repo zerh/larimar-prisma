@@ -733,3 +733,33 @@ What is the application's:
 
 A database (separate libraries: `larimar-sqlite`, `larimar-postgres`...), `Last-Modified`/`ETag` and 304
 for static files, the `Date` header, an access log, CORS, sending big files by parts, SSE, HTTP/2.
+
+## 15. Measurements
+
+The numbers of the [page](https://zerh.github.io/larimar-prisma/), and how to repeat them. They were taken on
+January 1, 2027, with Larimar 2.6.3, Prisma 0.2.1 and gcc 13.3 (`-O2`), on a shared virtual machine with Linux and
+two cores of an Intel Xeon at 2.1 GHz. The program is `examples/bench`, with 8 threads.
+
+| What | Result |
+|---|---|
+| Responses per second, `/plaintext` (13 bytes) | 121,284 (from 108,940 to 128,119) |
+| Responses per second, `/json` (50 objects, 2.7 KB) | 20,231 (from 19,500 to 21,226) |
+| 99 of every 100 answers came in | 2.8 ms for `/plaintext`, 20 ms for `/json` |
+| Most memory used (RSS), `/json` | 3.2 MB |
+| From starting the program to its first answer | 1.3 ms |
+| Size of the program | 283 KB |
+
+- The server had one core and the generator of load, `wrk`, the other, with 64 open connections. Each number is
+  the median of 5 runs of 4 seconds; the start, of 20.
+- The server was at its limit all the time: with less work, the answers wait less.
+- A shared machine varies: the same test gave up to 15% more or less. Measure on yours before deciding.
+
+```sh
+cd examples/bench
+larimar build
+taskset -c 0 build/bench
+taskset -c 1 wrk -t1 -c64 -d4s --latency http://127.0.0.1:8080/plaintext      # in another terminal
+```
+
+A handler that waits (a database, another server) holds its thread while it does: there, what counts is `threads`
+([chapter 12](#threads-and-memory)).

@@ -741,3 +741,33 @@ Lo que es de la aplicación:
 Una base de datos (librerías aparte: `larimar-sqlite`, `larimar-postgres`...), `Last-Modified`/`ETag` y
 304 para los archivos estáticos, el encabezado `Date`, un log de acceso, CORS, envío de archivos grandes
 por partes, SSE, HTTP/2.
+
+## 15. Mediciones
+
+Los números de la [página](https://zerh.github.io/larimar-prisma/), y cómo repetirlos. Se tomaron el 1 de enero de
+2027, con Larimar 2.6.3, Prisma 0.2.1 y gcc 13.3 (`-O2`), en una máquina virtual compartida con Linux y dos núcleos
+de un Intel Xeon a 2,1 GHz. El programa es `examples/bench`, con 8 hilos.
+
+| Qué | Resultado |
+|---|---|
+| Respuestas por segundo, `/plaintext` (13 bytes) | 121.284 (de 108.940 a 128.119) |
+| Respuestas por segundo, `/json` (50 objetos, 2,7 KB) | 20.231 (de 19.500 a 21.226) |
+| 99 de cada 100 respuestas llegaron en | 2,8 ms en `/plaintext`, 20 ms en `/json` |
+| Memoria máxima usada (RSS), `/json` | 3,2 MB |
+| Del arranque del programa a su primera respuesta | 1,3 ms |
+| Tamaño del programa | 283 KB |
+
+- El servidor tuvo un núcleo y el generador de carga, `wrk`, el otro, con 64 conexiones abiertas. Cada número es la
+  mediana de 5 repeticiones de 4 segundos; el arranque, de 20.
+- El servidor estuvo al límite todo el tiempo: con menos trabajo, las respuestas esperan menos.
+- Una máquina compartida varía: la misma prueba dio hasta un 15 % más o menos. Mide en la tuya antes de decidir.
+
+```sh
+cd examples/bench
+larimar build
+taskset -c 0 build/bench
+taskset -c 1 wrk -t1 -c64 -d4s --latency http://127.0.0.1:8080/plaintext      # en otra terminal
+```
+
+Un handler que espera (una base de datos, otro servidor) ocupa su hilo mientras lo hace: ahí lo que cuenta es
+`threads` ([capítulo 12](#hilos-y-memoria)).

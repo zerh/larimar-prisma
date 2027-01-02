@@ -1,0 +1,4 @@
+public class Person {
+    let name: String;
+    let role: String;
+}

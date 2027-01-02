@@ -1,0 +1,49 @@
+// A search that answers while you type: one template gives the page, and its fragment only the list (htmx).
+//
+//   larimar prisma dev          (here, in examples/search; then http://localhost:8080/people)
+
+import prisma;
+import prisma { Router, Context, Controller };
+import std.net { NetError };
+import std.net as Net;
+import models { Person };
+import templates.people as View;
+
+/** Who works here: in a real application, a database. */
+function team(): Person[*] {
+    return [Person { name: "Ana Peralta", role: "Backend" }, Person { name: "Luis Santana", role: "Design" },
+            Person { name: "Eva Montero", role: "Data" }, Person { name: "Juan Rosario", role: "Backend" }];
+}
+
+class People implements Controller {
+    override function routes(r: Router in self): void {
+        r.get("/", self::home);
+        r.get("/search", self::search);
+    }
+
+    function home(ctx: Context): void {
+        ctx.render(View.Page { people: team() });
+    }
+
+    function search(ctx: Context): void {
+        let q: String = (ctx.query("q") ?? "").toLowerCase();
+        let found: Person[*] = team().filter((p) ->
+            p.name.toLowerCase().contains(q));
+        ctx.render(View.Results { people: found });
+    }
+}
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.controller("/people", People {});
+            }
+        });
+    } catch (NetError e) {
+        println("prisma: ${Net.message(e)}");
+        return 1;
+    }
+    return 0;
+}

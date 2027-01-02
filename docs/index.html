@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <title>Prisma: a small web framework for Larimar</title>
-  <meta name="description" content="Prisma is a small web framework for Larimar, in the style of Javalin: routes, controllers, typed templates, forms and sessions.">
+  <title>Larimar Prisma: your web app, compiled to C</title>
+  <meta name="description" content="A web framework for Larimar: routes, typed templates, sessions and WebSockets in one small program compiled to C.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Larimar Prisma">
   <meta property="og:title" content="Prisma: a small web framework for Larimar">
@@ -18,15 +18,45 @@
   <meta name="twitter:card" content="summary_large_image">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
     :root {
+      color-scheme: dark;
       --bg: #080b0f;
       --line: #262c35;
       --text: #ecedf1;
-      --muted: #828e9c;
+      --muted: #8d98a6;
       --prism: #8b9cf7;
-      --prism-light: #b6bffc;
-      --larimar: #3fc9c4;
+      --prism-hover: #b6bffc;
+      --on-prism: #0b0d1a;
+      --accent: #b6bffc;
       --code-bg: #0b0f14;
+      --code: #c9cdd6;
+      --string: #9fe0c0;
+      --type: #f0c987;
+      --window: #12171e;
+      --window-bar: #1a2029;
+      --field: #1e2633;
+    }
+    /* the page follows the system: the same names with the colors of the day, and the images of <picture> */
+    @media (prefers-color-scheme: light) {
+      :root {
+        color-scheme: light;
+        --bg: #fbfbfe;
+        --line: #dcdfea;
+        --text: #14171f;
+        --muted: #586172;
+        --prism: #4a54c4;
+        --prism-hover: #3a43a8;
+        --on-prism: #ffffff;
+        --accent: #4a54c4;
+        --code-bg: #f3f4fb;
+        --code: #2b3040;
+        --string: #0f7350;
+        --type: #8f5400;
+        --window: #ffffff;
+        --window-bar: #e9ebf4;
+        --field: #eff1f8;
+      }
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
@@ -34,65 +64,115 @@
     body { background: var(--bg); color: var(--text); font-family: Inter, system-ui, sans-serif; line-height: 1.6; }
     a { color: inherit; }
     a:focus-visible, button:focus-visible { outline: 2px solid var(--prism); outline-offset: 3px; border-radius: 4px; }
+    img { display: block; }
     .wrap { max-width: 64rem; margin: 0 auto; padding: 0 1.5rem; }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
     header .wrap { display: flex; align-items: center; justify-content: space-between; height: 4.5rem; }
-    .brand { display: flex; align-items: center; gap: 0.6rem; font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: 1.1rem; text-decoration: none; }
+    .brand { display: flex; align-items: center; gap: 0.6rem; white-space: nowrap; font-family: "Space Grotesk", Inter, sans-serif; font-weight: 600; font-size: 1.1rem; text-decoration: none; }
     nav { display: flex; align-items: center; gap: 1.5rem; font-size: 0.9rem; color: var(--muted); }
     nav a { text-decoration: none; }
     nav a:hover { color: var(--text); }
-    .lang { background: none; border: 1px solid var(--line); color: var(--muted); font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.55rem; border-radius: 6px; cursor: pointer; }
-    .lang:hover { color: var(--text); }
+    .lang, .copy { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px; cursor: pointer; }
+    .lang { font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.55rem; }
+    .copy { font: 500 0.75rem Inter, system-ui, sans-serif; padding: 0.3rem 0.6rem; min-width: 4.2rem; }
+    .lang:hover, .copy:hover { color: var(--text); border-color: var(--muted); }
 
-    /* the one memorable thing: light entering a prism and leaving split, under the title */
-    .hero { padding-top: 5rem; padding-bottom: 3rem; }
-    .ray { display: block; width: 100%; max-width: 30rem; height: 2.5rem; margin-bottom: 2rem; }
-    h1 { font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.1; letter-spacing: -0.02em; max-width: 20ch; }
-    .lead { margin-top: 1.25rem; color: var(--muted); font-size: 1.125rem; max-width: 56ch; }
+    .hero { display: grid; grid-template-columns: 1.45fr 1fr; gap: 3rem; align-items: center; padding-top: 3.5rem; padding-bottom: 3.5rem; }
+    .hero-logo { width: 100%; max-width: 19rem; height: auto; margin: 0 auto; }
+    h1, h2 { font-family: "Space Grotesk", Inter, sans-serif; font-weight: 600; }
+    h1 { font-size: clamp(2.3rem, 5vw, 3.4rem); line-height: 1.1; letter-spacing: -0.02em; max-width: 14ch; }
+    h2 { font-size: 1.6rem; line-height: 1.3; letter-spacing: -0.01em; margin-bottom: 1.5rem; }
+    .lead { margin-top: 1.25rem; color: var(--muted); font-size: 1.125rem; max-width: 46ch; }
     .actions { margin-top: 2rem; display: flex; gap: 1rem; flex-wrap: wrap; }
     .btn { display: inline-block; padding: 0.7rem 1.2rem; border-radius: 8px; text-decoration: none; font-weight: 500; font-size: 0.95rem; }
-    .btn-main { background: var(--prism); color: #0b0d1a; }
-    .btn-main:hover { background: var(--prism-light); }
+    .btn-main { background: var(--prism); color: var(--on-prism); }
+    .btn-main:hover { background: var(--prism-hover); }
     .btn-line { border: 1px solid var(--line); color: var(--text); }
     .btn-line:hover { border-color: var(--muted); }
 
-    .example { display: grid; grid-template-columns: 1.6fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin: 1rem 0 5rem; }
-    .pane { background: var(--code-bg); padding: 1.25rem 1.4rem; overflow-x: auto; }
+    .nums { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 12px; background: var(--code-bg); }
+    .nums div { padding: 1.4rem 1.5rem; }
+    .nums div + div { border-left: 1px solid var(--line); }
+    .nums b { display: block; font: 600 2.1rem/1.1 "Space Grotesk", Inter, sans-serif; letter-spacing: -0.02em; color: var(--accent); }
+    .nums span { display: block; margin-top: 0.4rem; color: var(--muted); font-size: 0.92rem; line-height: 1.4; }
+    .how { margin: 0.8rem 0 3.5rem; color: var(--muted); font-size: 0.85rem; }
+    .how a, .note a { color: var(--accent); }
+
+    /* the example: the application that runs and its template on the left, its code on the right */
+    .demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; margin-bottom: 4rem; }
+    .pane { background: var(--code-bg); padding: 1.25rem 1.4rem; min-width: 0; overflow-x: auto; }
+    .pane-code { grid-column: 2; grid-row: 1 / 3; }
     .pane-name { font: 500 0.75rem "JetBrains Mono", monospace; color: var(--muted); margin-bottom: 0.75rem; }
-    pre { font: 400 0.84rem/1.65 "JetBrains Mono", monospace; color: #c9cdd6; }
-    .k { color: var(--prism-light); }
-    .s { color: #9fe0c0; }
-    .c { color: #5f6b79; }
-    .t { color: #f0c987; }
-    @media (max-width: 760px) { .example { grid-template-columns: 1fr; } nav .hide-small { display: none; } }
+    pre { font: 400 0.78rem/1.7 "JetBrains Mono", monospace; color: var(--code); }
+    .k { color: var(--accent); }
+    .s { color: var(--string); }
+    .t { color: var(--type); }
+    .window { background: var(--window); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .window-bar { background: var(--window-bar); border-bottom: 1px solid var(--line); color: var(--muted); font: 400 0.72rem "JetBrains Mono", monospace; padding: 0.4rem 0.7rem; }
+    .app { padding: 1.1rem 1.2rem 0.5rem; min-height: 17.5rem; }
+    .app input { width: 100%; background: var(--field); border: 1px solid transparent; border-radius: 8px; color: var(--text); font: 400 1rem Inter, system-ui, sans-serif; padding: 0.6rem 0.9rem; outline: 0; }
+    .app input::placeholder { color: var(--muted); opacity: 1; }
+    .app input:focus { border-color: var(--prism); }
+    .app ul { list-style: none; padding-top: 0.4rem; }
+    .app li { display: flex; justify-content: space-between; padding: 0.7rem 0.1rem; }
+    .app li + li { border-top: 1px solid var(--line); }
+    .app li b { font-weight: 500; }
+    .app li span { color: var(--muted); }
+    .log { font: 400 0.8rem "JetBrains Mono", monospace; color: var(--string); margin-top: 0.9rem; min-height: 1.6em; }
+    .sim { color: var(--muted); font-size: 0.85rem; margin-top: 0.3rem; }
 
     section { padding: 3.5rem 0; border-top: 1px solid var(--line); }
-    h2 { font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: 1.6rem; letter-spacing: -0.01em; margin-bottom: 1.5rem; }
     .steps { display: grid; gap: 0.75rem; max-width: 44rem; }
-    .step { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; }
+    .step { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 1rem; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 0.7rem 1rem; }
     .step code { font: 400 0.88rem "JetBrains Mono", monospace; color: var(--text); overflow-x: auto; white-space: nowrap; }
     .step span { color: var(--muted); font-size: 0.85rem; text-align: right; }
     .note { margin-top: 1.25rem; color: var(--muted); font-size: 0.95rem; max-width: 60ch; }
-    .note a { color: var(--prism-light); }
+
+    .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 3rem; align-items: center; }
+    .two-code { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }
+    .two h2 { margin-bottom: 0.9rem; }
+    .two p { color: var(--muted); margin-bottom: 1.4rem; }
+    .shot { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
+    .two .pane { border: 1px solid var(--line); border-radius: 12px; }
+
+    .why { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.5rem; }
+    .why h3 { font-size: 1.1rem; font-weight: 600; line-height: 1.35; margin-bottom: 0.4rem; }
+    .why p { color: var(--muted); font-size: 0.97rem; }
+    .wink { margin-top: 3rem; font: 600 clamp(1.4rem, 3.4vw, 1.9rem)/1.3 "Space Grotesk", Inter, sans-serif; letter-spacing: -0.02em; }
+    .wink code { font-family: "JetBrains Mono", monospace; font-size: 0.85em; color: var(--accent); }
 
     .has { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 2rem 3rem; }
     .has dt { font-weight: 600; margin-bottom: 0.3rem; }
     .has dd { color: var(--muted); font-size: 0.95rem; }
-    .has code { font-family: "JetBrains Mono", monospace; font-size: 0.85em; color: var(--prism-light); }
+    .has code { font-family: "JetBrains Mono", monospace; font-size: 0.85em; color: var(--accent); }
 
     footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.875rem; }
     footer .wrap { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-    footer a { text-decoration: none; }
-    footer a:hover { color: var(--text); }
     footer nav { gap: 1.25rem; }
+
+    @media (max-width: 820px) {
+      nav .hide-small { display: none; }
+      .hero { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 1.5rem; }
+      .hero picture { order: -1; }
+      .hero-logo { max-width: 8rem; margin: 0; }
+      .nums { grid-template-columns: 1fr 1fr; }
+      .nums div:nth-child(3) { border-left: 0; }
+      .nums div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+      .nums b { font-size: 1.7rem; }
+      .demo, .two, .why { grid-template-columns: minmax(0, 1fr); }
+      .pane-code { grid-column: 1; grid-row: auto; }
+      .step { grid-template-columns: minmax(0, 1fr) auto; }
+      .step span { display: none; }
+    }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
       <a class="brand" href="./">
-        <img src="logo.svg" width="30" height="30" alt="">
-        Prisma
+        <picture><source srcset="logo-light.svg" media="(prefers-color-scheme: light)"><img src="logo.svg" width="30" height="30" alt=""></picture>
+        Larimar Prisma
       </a>
       <nav>
         <a href="manual.html" data-t="manual">Manual</a>
@@ -105,59 +185,86 @@
 
   <main>
     <div class="wrap hero">
-      <svg class="ray" viewBox="0 0 480 40" aria-hidden="true">
-        <line x1="0" y1="20" x2="200" y2="20" stroke="#ecedf1" stroke-width="1.5"/>
-        <path d="M210 4 L236 36 H184 Z" fill="none" stroke="#5a6472" stroke-width="1.5" stroke-linejoin="round"/>
-        <line x1="222" y1="20" x2="480" y2="6" stroke="#b6bffc" stroke-width="1.5"/>
-        <line x1="222" y1="20" x2="480" y2="16" stroke="#8b9cf7" stroke-width="1.5"/>
-        <line x1="222" y1="20" x2="480" y2="26" stroke="#3fc9c4" stroke-width="1.5"/>
-        <line x1="222" y1="20" x2="480" y2="36" stroke="#34d399" stroke-width="1.5"/>
-      </svg>
-      <h1 data-t="title">A small web framework for Larimar</h1>
-      <p class="lead" data-t="lead">Routes with lambdas or controllers, templates checked by the compiler, forms, sessions and static files. In the style of Javalin, compiled to native code.</p>
-      <div class="actions">
-        <a class="btn btn-main" href="#start" data-t="start">Get started</a>
-        <a class="btn btn-line" href="manual.html" data-t="read">Read the manual</a>
+      <div>
+        <h1 data-t="title">Your web app, compiled to C.</h1>
+        <p class="lead" data-t="lead">Routes, typed templates, sessions and WebSockets, in one small program that starts in about a millisecond and needs nothing installed.</p>
+        <div class="actions">
+          <a class="btn btn-main" href="#start" data-t="start">Get started</a>
+          <a class="btn btn-line" href="manual.html" data-t="read">Read the manual</a>
+        </div>
       </div>
+      <picture><source srcset="logo-light.svg" media="(prefers-color-scheme: light)"><img class="hero-logo" src="logo.svg" width="304" height="304" alt=""></picture>
     </div>
 
     <div class="wrap">
-      <div class="example">
-        <div class="pane">
-          <p class="pane-name">src/main.lar</p>
-<pre><span class="k">import</span> templates.user_list <span class="k">as</span> <span class="t">UserList</span>;
+      <div class="nums">
+        <div><b data-t="n1b">120,000</b><span data-t="n1">responses per second, on one core</span></div>
+        <div><b data-t="n2b">3 MB</b><span data-t="n2">of memory while serving JSON</span></div>
+        <div><b data-t="n3b">1.3 ms</b><span data-t="n3">from start to first response</span></div>
+        <div><b data-t="n4b">280 KB</b><span data-t="n4">the whole program</span></div>
+      </div>
+      <p class="how" data-t-html="how">A small app on one core of a 2.1 GHz Xeon, with 64 open connections. <a href="manual.html?lang=en#15-measurements">How it was measured</a></p>
 
-<span class="k">class</span> <span class="t">Users</span> <span class="k">implements</span> <span class="t">Controller</span> {
-    <span class="k">override function</span> routes(r: <span class="t">Router</span> <span class="k">in self</span>): <span class="k">void</span> {
-        r.get(<span class="s">"/"</span>, <span class="k">self</span>::list);
-        r.get(<span class="s">"/:id"</span>, <span class="k">self</span>::show);
+      <div class="demo">
+        <div class="pane">
+          <div class="window">
+            <p class="window-bar">localhost:8080/people</p>
+            <div class="app">
+              <label class="sr" for="q" data-t="find">Search people</label>
+              <input id="q" type="text" placeholder="Search people" autocomplete="off" spellcheck="false">
+              <ul id="people"></ul>
+            </div>
+          </div>
+          <p class="log" id="log" aria-live="polite"></p>
+          <p class="sim" data-t-html="sim">Type a name. This page has no server, so here it is simulated; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">the real one</a> is in the examples.</p>
+        </div>
+        <div class="pane">
+          <p class="pane-name">templates/people.html</p>
+<pre>&lt;input name=<span class="s">"q"</span> placeholder=<span class="s">"Search people"</span>
+       <span class="k">hx-get</span>=<span class="s">"/people/search"</span> <span class="k">hx-trigger</span>=<span class="s">"input"</span>
+       <span class="k">hx-target</span>=<span class="s">"#people"</span>
+       class=<span class="s">"w-full rounded-lg p-3
+              bg-slate-100 dark:bg-slate-800"</span>&gt;
+
+&lt;ul id=<span class="s">"people"</span> class=<span class="s">"divide-y divide-slate-500/20"</span>&gt;
+  <span class="t">{#fragment id=results}</span>
+  <span class="t">{#for p in people}</span>
+  &lt;li class=<span class="s">"flex justify-between py-3"</span>&gt;
+    &lt;b class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/b&gt;
+    &lt;span class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/span&gt;
+  &lt;/li&gt;
+  <span class="t">{/for}</span>
+  <span class="t">{/fragment}</span>
+&lt;/ul&gt;</pre>
+        </div>
+        <div class="pane pane-code">
+          <p class="pane-name">src/main.lar</p>
+<pre><span class="k">import</span> templates.people <span class="k">as</span> <span class="t">View</span>;
+
+<span class="k">class</span> <span class="t">People</span> <span class="k">implements</span> <span class="t">Controller</span> {
+    <span class="k">override</span> <span class="k">function</span> routes(r: <span class="t">Router</span> <span class="k">in</span> <span class="k">self</span>): <span class="k">void</span> {
+        r.get(<span class="s">"/"</span>, <span class="k">self</span>::home);
+        r.get(<span class="s">"/search"</span>, <span class="k">self</span>::search);
     }
-    <span class="k">function</span> list(ctx: <span class="t">Context</span>): <span class="k">void</span> {
-        ctx.render(<span class="t">UserList</span>.<span class="t">Page</span> { users: users() });
+
+    <span class="k">function</span> home(ctx: <span class="t">Context</span>): <span class="k">void</span> {
+        ctx.render(<span class="t">View</span>.<span class="t">Page</span> { people: team() });
     }
-    <span class="k">function</span> show(ctx: <span class="t">Context</span>): <span class="k">void</span> {
-        ctx.json({ id: ctx.param(<span class="s">"id"</span>) });
+
+    <span class="k">function</span> search(ctx: <span class="t">Context</span>): <span class="k">void</span> {
+        <span class="k">let</span> q: <span class="t">String</span> = (ctx.query(<span class="s">"q"</span>) ?? <span class="s">""</span>).toLowerCase();
+        <span class="k">let</span> found: <span class="t">Person</span>[*] = team().filter((p) -&gt;
+            p.name.toLowerCase().contains(q));
+        ctx.render(<span class="t">View</span>.<span class="t">Results</span> { people: found });
     }
 }
 
 prisma.start({
     port: 8080,
-    routes: (r: <span class="t">Router</span>) -> {
-        r.staticFiles(<span class="s">"/assets"</span>, <span class="s">"public"</span>);
-        r.controller(<span class="s">"/users"</span>, <span class="t">Users</span> {});
+    routes: (r: <span class="t">Router</span>) -&gt; {
+        r.controller(<span class="s">"/people"</span>, <span class="t">People</span> {});
     }
 });</pre>
-        </div>
-        <div class="pane">
-          <p class="pane-name">templates/user_list.html</p>
-<pre><span class="t">{@models.User[] users}</span>
-<span class="t">{#include base}</span>
-  &lt;ul&gt;
-  <span class="t">{#for u in users}</span>
-    &lt;li&gt;<span class="k">{u.name}</span>&lt;/li&gt;
-  <span class="t">{/for}</span>
-  &lt;/ul&gt;
-<span class="t">{/include}</span></pre>
         </div>
       </div>
     </div>
@@ -166,12 +273,59 @@ prisma.start({
       <div class="wrap">
         <h2 data-t="h-start">Get started</h2>
         <div class="steps">
-          <div class="step"><code>git clone https://github.com/zerh/larimar-prisma</code><span data-t="s1">once</span></div>
-          <div class="step"><code>larimar run larimar-prisma/tools/prisma -- install</code><span data-t="s2">adds larimar prisma</span></div>
-          <div class="step"><code>larimar prisma new my-app</code><span data-t="s3">a project</span></div>
-          <div class="step"><code>cd my-app &amp;&amp; larimar prisma dev</code><span data-t="s4">runs, and again on save</span></div>
+          <div class="step"><code>git clone https://github.com/zerh/larimar-prisma</code><span data-t="s1">once</span><button type="button" class="copy" data-t="copy">Copy</button></div>
+          <div class="step"><code>larimar run larimar-prisma/tools/prisma -- install</code><span data-t="s2">adds larimar prisma</span><button type="button" class="copy" data-t="copy">Copy</button></div>
+          <div class="step"><code>larimar prisma new my-app</code><span data-t="s3">a project</span><button type="button" class="copy" data-t="copy">Copy</button></div>
+          <div class="step"><code>cd my-app &amp;&amp; larimar prisma dev</code><span data-t="s4">runs, and again on save</span><button type="button" class="copy" data-t="copy">Copy</button></div>
         </div>
-        <p class="note" data-t-html="needs">Needs <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 or later.</p>
+        <p class="note" data-t-html="needs">Needs <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 or later; 2.6.3 is the one of the numbers above.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap two">
+        <div>
+          <h2 data-t="h-editor">Your editor already speaks Larimar</h2>
+          <p data-t="editor">The VS Code extension shows the compiler's errors as you type, completes your routes and context, and debugs your handlers line by line.</p>
+          <a class="btn btn-line" href="https://github.com/zerh/larimar-vscode/releases/latest" data-t="get">Get the extension</a>
+        </div>
+        <picture>
+          <source srcset="editor-light.gif" media="(prefers-color-scheme: light)">
+          <img class="shot" src="editor-dark.gif" width="1000" height="517" loading="lazy" alt="Debugging a Larimar program in VS Code: its variables, its call stack and the line where it stopped">
+        </picture>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap">
+        <h2 data-t="h-why">Small on purpose</h2>
+        <div class="why">
+          <div><h3 data-t="w1">No garbage collector, so no pauses</h3><p data-t="v1">Each request has its own memory, and all of it is freed when the answer is sent.</p></div>
+          <div><h3 data-t="w2">Nothing to install, nothing to warm up</h3><p data-t="v2">No runtime and no virtual machine. Copy one file to the server and run it.</p></div>
+          <div><h3 data-t="w3">A wrong template does not compile</h3><p data-t="v3">You see the mistake when you build, not your users when they open the page.</p></div>
+        </div>
+        <p class="wink" data-t-html="wink">C does the running. You don't do the <code>free()</code>.</p>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap two two-code">
+        <div>
+          <h2 data-t="h-live">Real time, in one class</h2>
+          <p data-t="live">Rooms, limits, and only your own pages can connect. One thread keeps thousands of WebSockets open.</p>
+          <a class="btn btn-line" href="https://github.com/zerh/larimar-prisma/tree/main/examples/chat" data-t="chat">See the chat example</a>
+        </div>
+        <div class="pane"><pre><span class="k">class</span> <span class="t">Chat</span> <span class="k">implements</span> <span class="t">SocketHandler</span> {
+    <span class="k">override</span> <span class="k">function</span> opened(s: <span class="t">Socket</span>): <span class="k">void</span> {
+        s.join(s.param(<span class="s">"room"</span>));
+    }
+    <span class="k">override</span> <span class="k">function</span> received(s: <span class="t">Socket</span>, text: <span class="t">String</span>): <span class="k">void</span> {
+        s.toRoom(s.param(<span class="s">"room"</span>), text);
+    }
+    <span class="k">override</span> <span class="k">function</span> closed(s: <span class="t">Socket</span>): <span class="k">void</span> {}
+}
+
+r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});</pre></div>
       </div>
     </section>
 
@@ -180,12 +334,11 @@ prisma.start({
         <h2 data-t="h-has">What it has</h2>
         <dl class="has">
           <div><dt data-t="a1">Routes and controllers</dt><dd data-t-html="b1"><code>get</code>, <code>post</code>, path parameters, and classes whose methods are routes, under a prefix.</dd></div>
-          <div><dt data-t="a2">Typed templates</dt><dd data-t-html="b2">Written like Qute, turned into Larimar: the compiler checks them. Layouts and fragments for htmx.</dd></div>
+          <div><dt data-t="a2">Typed templates</dt><dd data-t-html="b2">Turned into Larimar code, so the compiler checks them. Layouts, and fragments for htmx.</dd></div>
           <div><dt data-t="a3">Forms and sessions</dt><dd data-t-html="b3">Fields and uploads, cookies, sessions signed with HMAC, and <code>r.csrf()</code>.</dd></div>
           <div><dt data-t="a4">Filters and error pages</dt><dd data-t-html="b4"><code>before</code> with <code>halt()</code>, <code>after</code>, and a page of its own for each status.</dd></div>
-          <div><dt data-t="a5">A strict HTTP/1.1 parser</dt><dd data-t="b5">It refuses what opens request smuggling instead of guessing. Keep-alive without holding a thread.</dd></div>
+          <div><dt data-t="a5">A strict HTTP/1.1 parser</dt><dd data-t-html="b5">It refuses what opens request smuggling instead of guessing. Keep-alive without holding a thread.</dd></div>
           <div><dt data-t="a6">Development that restarts</dt><dd data-t-html="b6"><code>larimar prisma dev</code> builds and runs again when you save; a failed build keeps the server that runs.</dd></div>
-          <div><dt data-t="a7">WebSockets</dt><dd data-t-html="b7">Rooms, limits and only your own pages. One thread keeps thousands of open connections.</dd></div>
         </dl>
       </div>
     </section>
@@ -193,7 +346,7 @@ prisma.start({
 
   <footer>
     <div class="wrap">
-      <span data-t="foot">Prisma, part of the Larimar family.</span>
+      <span data-t="foot">Larimar Prisma, part of the Larimar family.</span>
       <nav>
         <a href="manual.html" data-t="manual">Manual</a>
         <a href="https://github.com/zerh/larimar-prisma">GitHub</a>
@@ -204,41 +357,92 @@ prisma.start({
 
   <script>
     // The language of the page: the one chosen on any page of the family (remembered in 'larimar-lang'),
-    // then the browser's, then English.
+    // then the browser's, then English. And the search of the example, as its server would answer it.
     (function () {
       var ES = {
-        manual: 'Manual', title: 'Un framework web pequeño para Larimar',
-        lead: 'Rutas con lambdas o controllers, plantillas revisadas por el compilador, formularios, sesiones y archivos estáticos. Al estilo de Javalin, compilado a código nativo.',
+        manual: 'Manual', title: 'Tu app web, compilada a C.',
+        lead: 'Rutas, plantillas tipadas, sesiones y WebSockets, en un programa pequeño que arranca en cerca de un milisegundo y no necesita nada instalado.',
         start: 'Empezar', read: 'Leer el manual', 'h-start': 'Empezar',
-        s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar',
-        needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior.',
+        n1b: '120.000', n1: 'respuestas por segundo, en un núcleo', n2b: '3 MB', n2: 'de memoria sirviendo JSON',
+        n3b: '1,3 ms', n3: 'del arranque a la primera respuesta', n4b: '280 KB', n4: 'el programa entero',
+        how: 'Una app pequeña en un núcleo de un Xeon a 2,1 GHz, con 64 conexiones abiertas. <a href="manual.html?lang=es#15-mediciones">Cómo se midió</a>',
+        find: 'Buscar personas', only: 'solo la lista',
+        sim: 'Escribe un nombre. Esta página no tiene servidor, así que aquí está simulado; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">el de verdad</a> está en los ejemplos.',
+        s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar', copy: 'Copiar', copied: 'Copiado',
+        needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior; la 2.6.3 es la de los números de arriba.',
+        'h-editor': 'Tu editor ya habla Larimar',
+        editor: 'La extensión de VS Code muestra los errores del compilador mientras escribes, completa tus rutas y el contexto, y depura tus handlers línea por línea.',
+        get: 'Obtener la extensión',
+        'h-why': 'Pequeño a propósito',
+        w1: 'Sin recolector de basura, sin pausas', v1: 'Cada petición tiene su propia memoria, y toda se libera al enviar la respuesta.',
+        w2: 'Nada que instalar, nada que calentar', v2: 'Sin runtime y sin máquina virtual. Copia un archivo al servidor y ejecútalo.',
+        w3: 'Una plantilla mal escrita no compila', v3: 'El error lo ves tú al compilar, no tus usuarios al abrir la página.',
+        wink: 'C pone la velocidad. Tú no pones el <code>free()</code>.',
+        'h-live': 'Tiempo real, en una clase',
+        live: 'Salas, límites, y solo tus propias páginas se pueden conectar. Un hilo mantiene miles de WebSockets abiertos.',
+        chat: 'Ver el ejemplo del chat',
         'h-has': 'Qué trae',
         a1: 'Rutas y controllers', b1: '<code>get</code>, <code>post</code>, parámetros en la ruta, y clases cuyos métodos son rutas, bajo un prefijo.',
-        a2: 'Plantillas tipadas', b2: 'Escritas como Qute y convertidas a Larimar: el compilador las revisa. Layouts y fragmentos para htmx.',
+        a2: 'Plantillas tipadas', b2: 'Se convierten en código Larimar, así que el compilador las revisa. Layouts, y fragmentos para htmx.',
         a3: 'Formularios y sesiones', b3: 'Campos y archivos subidos, cookies, sesiones firmadas con HMAC, y <code>r.csrf()</code>.',
         a4: 'Filtros y páginas de error', b4: '<code>before</code> con <code>halt()</code>, <code>after</code>, y una página propia para cada código.',
         a5: 'Un parser HTTP/1.1 estricto', b5: 'Rechaza lo que abre el request smuggling en vez de adivinar. Keep-alive sin ocupar un hilo.',
         a6: 'Desarrollo que se reinicia', b6: '<code>larimar prisma dev</code> compila y vuelve a correr al guardar; si falla, sigue el servidor que corría.',
-        a7: 'WebSockets', b7: 'Salas, límites y solo tus propias páginas. Un hilo mantiene miles de conexiones abiertas.',
-        foot: 'Prisma, de la familia Larimar.'
+        foot: 'Larimar Prisma, de la familia Larimar.'
       };
-      var EN = {};
+      var EN = { only: 'only the list', copied: 'Copied' };
       document.querySelectorAll('[data-t]').forEach(function (e) { EN[e.dataset.t] = e.textContent; });
       document.querySelectorAll('[data-t-html]').forEach(function (e) { EN[e.dataset.tHtml] = e.innerHTML; });
+      var words = EN;
       var button = document.querySelector('.lang');
+      var field = document.getElementById('q'), list = document.getElementById('people'), log = document.getElementById('log');
+
       function show(lang) {
-        var words = lang === 'es' ? ES : EN;
+        words = lang === 'es' ? ES : EN;
         document.documentElement.lang = lang;
         document.querySelectorAll('[data-t]').forEach(function (e) { e.textContent = words[e.dataset.t]; });
         document.querySelectorAll('[data-t-html]').forEach(function (e) { e.innerHTML = words[e.dataset.tHtml]; });
+        field.placeholder = words.find;
         button.textContent = lang === 'es' ? 'EN' : 'ES';
-        try { localStorage.setItem('larimar-lang', lang); } catch (e) {}
+        search();
       }
+
+      // ---- the example: what examples/search answers ------------------------------------------------
+      var TEAM = [['Ana Peralta', 'Backend'], ['Luis Santana', 'Design'], ['Eva Montero', 'Data'], ['Juan Rosario', 'Backend']];
+      var typed = false;
+      function search() {
+        var q = field.value.toLowerCase();
+        list.textContent = '';
+        TEAM.forEach(function (p) {
+          if (p[0].toLowerCase().indexOf(q) < 0) { return; }
+          var row = document.createElement('li'), name = document.createElement('b'), role = document.createElement('span');
+          name.textContent = p[0];
+          role.textContent = p[1];
+          row.append(name, role);
+          list.append(row);
+        });
+        log.textContent = typed ? 'GET /people/search?q=' + encodeURIComponent(field.value) + ' → ' + words.only : 'GET /people';
+      }
+      field.addEventListener('input', function () { typed = true; search(); });
+
+      document.querySelectorAll('.copy').forEach(function (b) {
+        b.addEventListener('click', function () {
+          if (!navigator.clipboard) { return; }
+          navigator.clipboard.writeText(b.parentNode.querySelector('code').textContent).then(function () {
+            b.textContent = words.copied;
+            setTimeout(function () { b.textContent = words.copy; }, 1500);
+          }, function () {});
+        });
+      });
+
       var saved = null;
       try { saved = localStorage.getItem('larimar-lang'); } catch (e) {}
-      var lang = saved || (/^es/i.test(navigator.language || '') ? 'es' : 'en');
-      if (lang === 'es') { show('es'); }
-      button.addEventListener('click', function () { show(document.documentElement.lang === 'es' ? 'en' : 'es'); });
+      show((saved || navigator.language || '').toLowerCase().indexOf('es') === 0 ? 'es' : 'en');
+      button.addEventListener('click', function () {
+        var lang = document.documentElement.lang === 'es' ? 'en' : 'es';
+        show(lang);
+        try { localStorage.setItem('larimar-lang', lang); } catch (e) {}
+      });
     })();
   </script>
 </body>

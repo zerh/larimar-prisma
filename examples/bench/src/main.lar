@@ -1,0 +1,32 @@
+// The application of the numbers of the page (the manual, chapter 15): a short text and a JSON of 50 objects.
+//
+//   larimar build
+//   taskset -c 0 build/bench
+//   taskset -c 1 wrk -t1 -c64 -d4s --latency http://127.0.0.1:8080/plaintext
+import prisma;
+import prisma { Router, Context };
+import std.net { NetError };
+import std.net as Net;
+
+function products(ctx: Context): void {
+    let list: Table = {};
+    for (i in 0..50) { list.push({ id: i, name: "producto ${i}", price: i as float64 * 1.5, ok: i % 2 == 0 }); }
+    ctx.json(list);
+}
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            threads: 8,
+            routes: (r: Router) -> {
+                r.get("/plaintext", (ctx: Context) -> { ctx.text("Hello, World!"); });
+                r.get("/json", ::products);
+            }
+        });
+    } catch (NetError e) {
+        println("prisma: ${Net.message(e)}");
+        return 1;
+    }
+    return 0;
+}

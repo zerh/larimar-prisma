@@ -1,0 +1,9 @@
+[project]
+name = "bench"
+main = "src/main.lar"
+
+[dependencies]
+prisma = "../.."
+
+[c]
+flags = ["-O2"]

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#4a54c4" role="img">
+  <title>Larimar Prisma</title>
+  <mask id="light" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+    <path d="M32 9.5L57 54.5H7Z" fill="#fff" stroke="#fff" stroke-width="9" stroke-linejoin="round"/>
+    <path d="M-4 42L28 34L70 15.3M28 34H70M28 34L70 52.7" fill="none" stroke="#000" stroke-width="4.2" stroke-linejoin="round"/>
+  </mask>
+  <g mask="url(#light)">
+    <path d="M28 34L-4 42V0H70V15.3Z"/>
+    <path fill-opacity=".66" d="M28 34L70 15.3V34Z"/>
+    <path fill-opacity=".38" d="M28 34H70V52.7Z"/>
+    <path d="M28 34L70 52.7V64H-4V42Z"/>
+  </g>
+</svg>
