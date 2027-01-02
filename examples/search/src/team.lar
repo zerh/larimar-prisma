@@ -1,11 +1,12 @@
-// team: who works here, from a SQLite database (people.db, made from people.sql).
+// team: who works here.
 import models { Person };
-import database { query };    // database.lar: ours, over SQLite
 
 public function team(): Person[*] {
-    let people: Person[*] = [];
-    for (row in query("people.db", "select name, role from people")) {
-        people.push(Person { name: row[0], role: row[1] });
-    }
-    return people;
+    // in a real application, from your database
+    return [
+        Person { name: "Ana Peralta", role: "Backend" },
+        Person { name: "Luis Santana", role: "Design" },
+        Person { name: "Eva Montero", role: "Data" },
+        Person { name: "Juan Rosario", role: "Backend" }
+    ];
 }

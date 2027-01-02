@@ -1,8 +1,5 @@
 // A search that answers while you type: one template gives the page, and its fragment only the list (htmx).
 //
-// The people come from SQLite, a C library: it needs its header (Linux: apt install libsqlite3-dev; macOS has it).
-//
-//   sqlite3 people.db < people.sql
 //   larimar prisma dev          (here, in examples/search; then http://localhost:8080/people)
 
 import prisma;

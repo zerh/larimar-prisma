@@ -113,7 +113,6 @@
     .tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
     .tabs button:hover { color: var(--text); }
     .tabs button[aria-selected="true"] { background: var(--field); border-color: var(--line); color: var(--text); }
-    .pane-code .sim { margin-top: 1.2rem; }
     .window { background: var(--window); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
     .window-bar { background: var(--window-bar); border-bottom: 1px solid var(--line); color: var(--muted); font: 400 0.72rem "JetBrains Mono", monospace; padding: 0.4rem 0.7rem; }
     .app { padding: 1.1rem 1.2rem 0.5rem; min-height: 17.5rem; }
@@ -279,17 +278,16 @@ prisma.start({
           </div>
           <div role="tabpanel" id="code-team" aria-labelledby="tab-team" hidden>
 <pre><span class="k">import</span> models { <span class="t">Person</span> };
-<span class="k">import</span> database { query };    <span class="c">// database.lar: ours, over SQLite</span>
 
 <span class="k">public</span> <span class="k">function</span> team(): <span class="t">Person</span>[*] {
-    <span class="k">let</span> people: <span class="t">Person</span>[*] = [];
-    <span class="k">for</span> (row <span class="k">in</span> query(<span class="s">"people.db"</span>,
-                      <span class="s">"select name, role from people"</span>)) {
-        people.push(<span class="t">Person</span> { name: row[0], role: row[1] });
-    }
-    <span class="k">return</span> people;
+    <span class="c">// in a real application, from your database</span>
+    <span class="k">return</span> [
+        <span class="t">Person</span> { name: <span class="s">"Ana Peralta"</span>, role: <span class="s">"Backend"</span> },
+        <span class="t">Person</span> { name: <span class="s">"Luis Santana"</span>, role: <span class="s">"Design"</span> },
+        <span class="t">Person</span> { name: <span class="s">"Eva Montero"</span>, role: <span class="s">"Data"</span> },
+        <span class="t">Person</span> { name: <span class="s">"Juan Rosario"</span>, role: <span class="s">"Backend"</span> }
+    ];
 }</pre>
-            <p class="sim" data-t-html="sqlite">SQLite is a C library, and Larimar becomes C: it calls it directly, in <a href="https://github.com/zerh/larimar-prisma/blob/main/examples/search/src/database.lar">database.lar</a>.</p>
           </div>
         </div>
       </div>
@@ -394,7 +392,6 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         how: 'Una app pequeña en un núcleo de un Xeon a 2,1 GHz, con 64 conexiones abiertas. <a href="manual.html?lang=es#15-mediciones">Cómo se midió</a>',
         find: 'Buscar personas', only: 'solo la lista',
         sim: 'Escribe un nombre. Esta página no tiene servidor, así que aquí está simulado; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">el de verdad</a> está en los ejemplos.',
-        sqlite: 'SQLite es una librería de C, y Larimar se convierte en C: la llama directamente, en <a href="https://github.com/zerh/larimar-prisma/blob/main/examples/search/src/database.lar">database.lar</a>.',
         s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar', copy: 'Copiar', copied: 'Copiado',
         needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior; la 2.6.3 es la de los números de arriba.',
         'h-editor': 'Tu editor ya habla Larimar',
