@@ -110,7 +110,7 @@
     .t { color: var(--type); }
     .c { color: var(--muted); }
     .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: -0.35rem 0 0.9rem -0.6rem; }
-    .tabs button { scroll-margin-top: 5rem; background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
+    .tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
     .tabs button:hover { color: var(--text); }
     .tabs button[aria-selected="true"] { background: var(--field); border-color: var(--line); color: var(--text); }
     .window { background: var(--window); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -468,7 +468,8 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         var tab = document.getElementById('tab-people');
         open(tab);
         tab.focus({ preventScroll: true });
-        tab.scrollIntoView({ block: 'nearest' });
+        var top = tab.getBoundingClientRect().top;
+        if (top < 80 || top > window.innerHeight / 2) { window.scrollTo({ top: window.scrollY + top - 80 }); }
       });
 
       document.querySelectorAll('.copy').forEach(function (b) {
