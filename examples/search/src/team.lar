@@ -1,6 +1,6 @@
 // team: who works here, from a SQLite database (people.db, made from people.sql).
 import models { Person };
-import database { query };
+import database { query };    // database.lar: ours, over SQLite
 
 public function team(): Person[*] {
     let people: Person[*] = [];
