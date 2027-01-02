@@ -109,7 +109,7 @@
     .s { color: var(--string); }
     .t { color: var(--type); }
     .c { color: var(--muted); }
-    .tabs { display: flex; gap: 0.4rem; margin: -0.35rem 0 0.9rem -0.6rem; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: -0.35rem 0 0.9rem -0.6rem; }
     .tabs button { background: none; border: 1px solid transparent; border-radius: 6px; color: var(--muted); cursor: pointer; font: 500 0.75rem "JetBrains Mono", monospace; padding: 0.3rem 0.6rem; }
     .tabs button:hover { color: var(--text); }
     .tabs button[aria-selected="true"] { background: var(--field); border-color: var(--line); color: var(--text); }
@@ -247,6 +247,7 @@
           <div class="tabs" role="tablist" aria-label="examples/search">
             <button type="button" role="tab" id="tab-main" aria-controls="code-main" aria-selected="true">src/main.lar</button>
             <button type="button" role="tab" id="tab-team" aria-controls="code-team" aria-selected="false" tabindex="-1">src/team.lar</button>
+            <button type="button" role="tab" id="tab-database" aria-controls="code-database" aria-selected="false" tabindex="-1">src/database.lar</button>
           </div>
           <div role="tabpanel" id="code-main" aria-labelledby="tab-main">
 <pre><span class="k">import</span> team { team };
@@ -289,7 +290,42 @@ prisma.start({
     }
     <span class="k">return</span> people;
 }</pre>
-            <p class="sim" data-t-html="sqlite">The people come from SQLite, a C library. Larimar becomes C, so it calls it <a href="https://github.com/zerh/larimar-prisma/blob/main/examples/search/src/database.lar">directly</a>.</p>
+          </div>
+          <div role="tabpanel" id="code-database" aria-labelledby="tab-database" hidden>
+<pre><span class="k">native</span> <span class="k">interface</span> <span class="t">Sqlite</span> <span class="s">"&lt;sqlite3.h&gt;"</span> {
+    <span class="k">type</span> <span class="t">sqlite3</span> <span class="k">released</span> <span class="k">by</span> sqlite3_close;
+    <span class="k">function</span> sqlite3_close(db: <span class="t">sqlite3</span>): <span class="t">int32</span>;
+    <span class="k">function</span> sqlite3_exec(db: <span class="t">sqlite3</span>, sql: <span class="t">String</span>,
+        row: (<span class="t">void</span>*, <span class="t">int32</span>, <span class="t">String</span>[], <span class="t">String</span>?[]) -&gt; <span class="t">int32</span>,
+        data: <span class="t">void</span>*, error: <span class="t">void</span>*): <span class="t">int32</span>;
+
+    <span class="k">function</span> open(path: <span class="t">String</span>): <span class="t">sqlite3</span>? {    <span class="c">// this one, in C</span>
+        <span class="t">sqlite3</span>* db = NULL;
+        <span class="k">if</span> (sqlite3_open(path, &amp;db) == SQLITE_OK) <span class="k">return</span> db;
+        sqlite3_close(db);
+        <span class="k">return</span> NULL;
+    }
+}
+
+<span class="c">/** The rows of a query, each one with its columns. */</span>
+<span class="k">public</span> <span class="k">function</span> query(file: <span class="t">String</span>, sql: <span class="t">String</span>): <span class="t">String</span>[*][*] {
+    <span class="k">let</span> rows: <span class="t">String</span>[*][*] = [];
+    <span class="k">let</span> take: (<span class="t">void</span>*, <span class="t">int32</span>, <span class="t">String</span>[], <span class="t">String</span>?[]) -&gt; <span class="t">int32</span> =
+        (data, count, values, columns) -&gt; {
+            rows.push([]);
+            <span class="k">for</span> (i <span class="k">in</span> 0..count) {
+                rows.last.push(values[i].clone());
+            }
+            <span class="k">return</span> 0;
+        };
+    <span class="k">let</span> db: <span class="t">sqlite3</span>? = <span class="t">Sqlite</span>.open(file);
+    <span class="k">if</span> (db == <span class="k">null</span>) { panic(<span class="s">"cannot open ${file}"</span>); }
+    <span class="k">if</span> (<span class="t">Sqlite</span>.sqlite3_exec(db!, sql, take, take, <span class="k">null</span>) != 0) {
+        panic(<span class="s">"cannot read ${file}"</span>);
+    }
+    <span class="k">return</span> rows;
+}</pre>
+            <p class="sim" data-t="sqlite">SQLite is a C library. Larimar becomes C, so it calls it directly.</p>
           </div>
         </div>
       </div>
@@ -394,7 +430,7 @@ r.socket(<span class="s">"/chat/:room"</span>, <span class="t">Chat</span> {});<
         how: 'Una app pequeña en un núcleo de un Xeon a 2,1 GHz, con 64 conexiones abiertas. <a href="manual.html?lang=es#15-mediciones">Cómo se midió</a>',
         find: 'Buscar personas', only: 'solo la lista',
         sim: 'Escribe un nombre. Esta página no tiene servidor, así que aquí está simulado; <a href="https://github.com/zerh/larimar-prisma/tree/main/examples/search">el de verdad</a> está en los ejemplos.',
-        sqlite: 'Las personas vienen de SQLite, una librería de C. Larimar se convierte en C, así que la llama <a href="https://github.com/zerh/larimar-prisma/blob/main/examples/search/src/database.lar">directamente</a>.',
+        sqlite: 'SQLite es una librería de C. Larimar se convierte en C, así que la llama directamente.',
         s1: 'una vez', s2: 'agrega larimar prisma', s3: 'un proyecto', s4: 'corre, y otra vez al guardar', copy: 'Copiar', copied: 'Copiado',
         needs: 'Necesita <a href="https://zerh.github.io/larimar/">Larimar</a> 2.5.0 o posterior; la 2.6.3 es la de los números de arriba.',
         'h-editor': 'Tu editor ya habla Larimar',
