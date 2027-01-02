@@ -593,6 +593,7 @@
         c: 'int char void unsigned signed long short float double struct typedef static const return if else while for do switch case default break continue sizeof include define ifdef ifndef endif extern inline',
         sh: 'export cd if then else fi for do done case esac in echo',
         js: 'const let var function return if else for while new class async await true false null',
+        sql: 'create database table user grant on to identified by use select insert update delete into values from where and or not null primary key unique default order group limit like as join left set drop alter character begin commit auto_increment references index if exists in is asc desc',
         toml: 'true false'
       };
       var TYPES = 'int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64 bool byte void String Any';
@@ -627,11 +628,11 @@
         if (/^(html|xml)$/.test(language)) { return highlightHtml(code); }
         var kind = /^(ts|actionscript|larimar|lar|java)$/.test(language) ? 'larimar'
           : /^(c|h)$/.test(language) ? 'c' : /^(sh|bash|shell|console|ps|powershell)$/.test(language) ? 'sh'
-          : /^(js|javascript)$/.test(language) ? 'js' : language === 'toml' ? 'toml' : '';
+          : /^(js|javascript)$/.test(language) ? 'js' : language === 'sql' ? 'sql' : /^(toml|ini)$/.test(language) ? 'toml' : '';
         if (!kind) { return escape(code); }
         var keywords = ' ' + KEYWORDS[kind] + ' ';
-        var types = ' ' + TYPES + ' ';
-        var comment = kind === 'sh' || kind === 'toml' ? '#[^\\n]*' : '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
+        var types = ' ' + (kind === 'sql' ? 'int integer bigint varchar text real double boolean date datetime timestamp utf8mb4' : TYPES) + ' ';
+        var comment = kind === 'sql' ? '--[^\\n]*' : kind === 'sh' || kind === 'toml' ? '#[^\\n]*' : '\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\/';
         var re = new RegExp('(' + comment + ')|(' + (kind === 'js' ? '`[^`]*`|' : '') + '"""[\\s\\S]*?"""|"(?:[^"\\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\\n]|\\\\.)*\')|' +
           '(\\b(?:0x[0-9a-fA-F_]+|\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\b)|([A-Za-z_][A-Za-z0-9_]*)|(\\[[A-Za-z_.]+\\](?=\\s*$))', 'gm');
         var out = '', last = 0, m;
@@ -644,7 +645,8 @@
           else {
             var w = m[4];
             var next = code.slice(re.lastIndex).match(/^\s*\(/);
-            if (keywords.indexOf(' ' + w + ' ') >= 0) { out += span('tok-kw', w); }
+            if (keywords.indexOf(' ' + (kind === 'sql' ? w.toLowerCase() : w) + ' ') >= 0) { out += span('tok-kw', w); }
+            else if (kind === 'sql' && types.indexOf(' ' + w.toLowerCase() + ' ') >= 0) { out += span('tok-type', w); }
             else if (kind === 'larimar' && (types.indexOf(' ' + w + ' ') >= 0 || /^[A-Z][A-Za-z0-9]*$/.test(w) && w.length > 1)) { out += span('tok-type', w); }
             else if (next && kind !== 'sh') { out += span('tok-fn', w); }
             else if (kind === 'toml' && /^\s*=/.test(code.slice(re.lastIndex))) { out += span('tok-fn', w); }
