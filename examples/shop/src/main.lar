@@ -1,0 +1,41 @@
+// A shop, to see what the templates can do: it is the one of chapter 9 of the manual.
+//
+//   larimar prisma dev          (here, in examples/shop; then http://localhost:8080/products)
+
+import prisma;
+import prisma { Router, Context };
+import std.net { NetError };
+import models { Product };
+import templates.products as Products;
+import templates.parts.price as Price;
+
+function stock(): Product[*] {
+    return [
+        Product { id: 1, name: "Coffee", price: 8.5, stock: 20 },
+        Product { id: 2, name: "Tea <green>", price: 6.0, stock: 2, note: "New & fresh" },
+        Product { id: 3, name: "Sugar", price: 2.0 }
+    ];
+}
+
+function main(): int32 {
+    try {
+        prisma.start({
+            port: 8080,
+            routes: (r: Router) -> {
+                r.get("/products", (ctx: Context) -> {
+                    ctx.render(Products.Page { products: stock(), query: "" });
+                });
+                r.get("/products/search", (ctx: Context) -> {
+                    let q: String = (ctx.query("q") ?? "").toLowerCase();
+                    let found: Product[*] = stock().filter(p -> p.name.toLowerCase().contains(q));
+                    // two fragments in one answer: the rows, and the counter, which htmx puts in its place
+                    ctx.html("${Products.rowsHtml(found)}${Products.counterHtml(found)}");
+                });
+                r.get("/price", (ctx: Context) -> { ctx.html(Price.html(3.5)); });
+            }
+        });
+    } catch (NetError e) {
+        return 1;
+    }
+    return 0;
+}

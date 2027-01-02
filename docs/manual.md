@@ -391,112 +391,400 @@ r.get("/login", (ctx: Context) -> {
 
 ## 9. Templates
 
-Templates are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference), and `larimar prisma`
-turns them into Larimar modules. The compiler then checks their expressions and their types, and they run
-as plain code.
+A template is a file of HTML with some tags of its own. They are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference), with one
+difference: **they are not read while the server runs**. `larimar prisma` turns each one into a Larimar module, and the compiler builds
+it with the rest. So:
+
+- A name that does not exist, or a type that does not fit, **does not compile**. Nobody finds it opening the page.
+- There is nothing to read or to interpret in each request: writing the page is joining texts.
+- The templates go inside the program. On the server there is no `templates/` to copy.
+
+This chapter uses a small shop, whose whole code is in [`examples/shop`](https://github.com/zerh/larimar-prisma/tree/main/examples/shop).
 
 ### Where they go
 
 ```
-my-app/
-├── templates/            the templates you write
-│   ├── base.html
-│   └── profile.html
+shop/
+├── templates/            what you write
+│   ├── products.html
+│   ├── layouts/base.html
+│   └── parts/menu.html
 └── src/
     └── templates/        what larimar prisma writes (do not edit it; it is in .gitignore)
 ```
 
-`templates/users/list.html` becomes the module `templates.users.list`. `larimar prisma dev` generates them
-by itself; without it, run `larimar prisma` before `larimar build`.
+`templates/layouts/base.html` becomes the module `templates.layouts.base`. Since they are names of modules, files and folders have only letters,
+digits and `_`: `my-page.html` is not valid. `larimar prisma dev` generates them by itself; without it, run `larimar prisma` before
+`larimar build`.
 
-### A template
+### A whole template
+
+**`src/models.lar`**
+
+```larimar
+public class Product {
+    let id: int32;
+    let name: String;
+    let price: float64;
+    let stock: int32 = 0;
+    let note: String? = null;
+
+    function soldOut(): bool { return self.stock == 0; }
+}
+```
+
+**`templates/products.html`**
 
 ```html
-{@models.User user}
-{@models.Post[] posts}
-{! a comment !}
-{#include base}
-  {#title}Profile of {user.name}{/title}
-  <h1>Hola, {user.name}</h1>
-  <p>{user.bio.raw}</p>
-  {#fragment id=postList}
-  <ul id="posts">
-    {#for p in posts}
-    <li>{p.title}{#if p.likes > 10} (popular){#else if p.likes == 0} (new){/if}</li>
-    {/for}
-  </ul>
+{@models.Product[] products}
+{@String query}
+{! the page of the products: its search changes only the rows !}
+{#include layouts/base}
+{#title}{products.length} products{/title}
+
+<h1>Products</h1>
+<input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
+
+<ul id="rows">
+  {#fragment id=rows}
+  {#for i, p in products}
+  <li class="{p.soldOut() ? "gone" : "here"}">
+    {i + 1}. {p.name}, {p.price} USD
+    {#if p.soldOut()}
+    <em>sold out</em>
+    {#else if p.stock < 3}
+    <em>only {p.stock} left</em>
+    {/if}
+    {#if p.note != null}
+    <small>{p.note!}</small>
+    {/if}
+  </li>
+  {/for}
+  {#if products.length == 0}
+  <li>Nothing found</li>
+  {/if}
   {/fragment}
+</ul>
+
+{#fragment id=counter}
+<p id="counter" hx-swap-oob="true">{products.length} found</p>
+{/fragment}
 {/include}
 ```
 
-and its layout, `templates/base.html`:
+And to answer with it, each module has a class `Page`, whose fields are the parameters:
+
+```larimar
+import templates.products as Products;
+
+r.get("/products", (ctx: Context) -> {
+    ctx.render(Products.Page { products: stock(), query: "" });
+});
+```
+
+What follows explains it piece by piece.
+
+### Parameters: `{@type name}`
+
+The first lines say what the template needs. The type is written as in Larimar, and when it is yours, with its module in front:
+
+| In the template | What the page receives |
+|---|---|
+| `{@String query}` | `query: String` |
+| `{@bool admin}` | `admin: bool` |
+| `{@String? note}` | a text that can be `null` |
+| `{@models.Product product}` | a `Product` of `src/models.lar` |
+| `{@models.Product[] products}` | a list of them |
+
+Without one of them, `Products.Page { ... }` does not compile either: a page cannot be left without its data. A template sees only its
+parameters, not the variables of the program.
+
+### Values: `{expression}`
+
+Between braces goes **an expression of Larimar**, not a small language apart: fields, methods, arithmetic, comparisons, `? :`, `??`.
+
+```html
+{p.name}
+{p.price * 1.18}
+{i + 1}
+{p.soldOut() ? "gone" : "here"}
+{p.name.toUpperCase()}
+{tags.join(", ")}
+```
+
+- **It has to be able to be a text**: texts, numbers and `bool`. An object or a list whole is an error; use its fields, a `{#for}` or a `join`.
+- **It starts with a letter, a digit or `_`.** `{"hello"}` or `{(a + b) * 2}` are left as they are, as text. Turn them around: `{2 * (a + b)}`.
+- **What needs calculating goes in a method**, as `soldOut()` above. The template reads better, and the method serves elsewhere.
+
+### What can be `null`
+
+A `String?` cannot be written as it is: the compiler asks what to do when there is none. There are two answers:
+
+```html
+{p.note ?? "no notes"}
+
+{#if p.note != null}
+<small>{p.note!}</small>
+{/if}
+```
+
+### Escaping
+
+Each `{expression}` is escaped: `&`, `<`, `>`, `"` and `'` go out as `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`. If somebody calls their
+product `<script>...`, it is seen as text and runs nothing. There is nothing to remember: it is what happens if you do nothing.
+
+It protects in two places, which are nearly all: **the text** of the page, and **an attribute between quotes**. In others, escaping HTML is not
+enough:
+
+| Where | What to do |
+|---|---|
+| `<p class={x}>`, without quotes | put them: `<p class="{x}">` |
+| Inside `<script>` | take the value to an attribute, `<div id="map" data-place="{place}">`, and read it with `dataset.place` |
+| `href="{url}"`, when somebody else writes the address | check that it starts with `https://`: a `javascript:` has nothing to escape |
+| In a query, `href="/search?q={q}"` | `Url.encode(q)` of `std.encoding.url`, in a method or before rendering |
+
+`{expression.raw}` writes without escaping. It is for HTML that **your program** made, such as the one of another template; never for what comes in a
+form.
+
+### Conditions: `{#if}`
+
+```html
+{#if p.soldOut()}
+<em>sold out</em>
+{#else if p.stock < 3}
+<em>only {p.stock} left</em>
+{#else}
+<em>{p.stock} left</em>
+{/if}
+```
+
+The condition is a `bool`, as in Larimar: a text or a list do not count as true by themselves (`{#if products.length > 0}`). It also goes in the
+middle of a tag: `<input type="checkbox" {#if done}checked{/if}>`.
+
+### Loops: `{#for}`
+
+```html
+{#for p in products}<li>{p.name}</li>{/for}
+{#for i, p in products}<li>{i + 1}. {p.name}</li>{/for}
+{#for page in 1..total + 1}<a href="?page={page}">{page}</a>{/for}
+```
+
+`i` starts at 0, and a range does not include its end. There is no `{#else}` in a loop: when the list may be empty, `{#if products.length == 0}`
+after it.
+
+### Layouts: `{#include}` and `{#insert}`
+
+What all the pages share is written once. The layout says **where** each thing goes, with `{#insert}`:
+
+**`templates/layouts/base.html`**
 
 ```html
 <!doctype html>
-<html>
-<head><title>{#insert title}Prisma{/insert}</title></head>
+<html lang="en">
+<head>
+  <title>{#insert title}My shop{/insert}</title>
+  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+  {#insert head /}
+</head>
 <body>
+  {#include parts/menu /}
   {#insert /}
 </body>
 </html>
 ```
 
-Each module has a class `Page` whose fields are the parameters, for `ctx.render`, and one for each
-fragment, named after it (`postList` gives `PostList`, with only the parameters it uses):
+And the page says **what** goes there, inside `{#include layouts/base}`:
 
-```larimar
-import templates.profile as Profile;
-
-r.get("/profile", (ctx: Context) -> { ctx.render(Profile.Page { user: user, posts: posts }); });
-r.get("/profile/posts", (ctx: Context) -> { ctx.render(Profile.PostList { posts: posts }); });   // the fragment alone
+```html
+{#include layouts/base}
+{#title}{products.length} products{/title}
+<h1>Products</h1>
+{/include}
 ```
 
-To have the HTML as text instead (a mail, a file, a test), each module also has `html(params)`, and each
-fragment its own (`postListHtml(posts)`):
+- `{#title}...{/title}` fills `{#insert title}`. Everything outside a section fills `{#insert /}`, the one without a name.
+- What is inside an `{#insert title}` is what goes when the page does not say it: here, `My shop`.
+- A section the layout does not have is an error: `'layouts/base' has no {#insert titel}`.
+- The name is the path from `templates/`, without `.html`.
+
+**A layout has no parameters.** What it shows of each page, such as the name of who is logged in, goes as a section: `{#insert user /}` in the layout
+and `{#user}{me}{/user}` in the page.
+
+**A layout can be inside another.** It includes it and passes on the sections it wants to leave open:
+
+**`templates/layouts/admin.html`**
+
+```html
+{#include layouts/base}
+  {#title}Admin: {#insert title /}{/title}
+  {#head}{#insert head /}{/head}
+  <aside>Only for the team</aside>
+  {#insert /}
+{/include}
+```
+
+### Pieces that repeat
+
+A piece without data is included as a layout without anything inside: `{#include parts/menu /}`.
+
+A piece **with** data is a template with its parameters, and it cannot be included. It is rendered as text and passed as a parameter, with `.raw`, because
+it is already HTML:
+
+**`templates/parts/price.html`**
+
+```html
+{@float64 amount}
+<span class="price">{amount} USD</span>
+```
+
+```larimar
+import templates.parts.price as Price;
+
+ctx.render(Offer.Page { price: Price.html(3.5) });      // in offer.html: {@String price} ... {price.raw}
+```
+
+### Fragments and htmx
+
+A fragment is a piece of a page with a name. It goes in the page as if it were not there, and **it can also be answered alone**, which is what
+[htmx](https://htmx.org) needs to change a part without loading the whole page:
+
+```html
+<ul id="rows">
+  {#fragment id=rows}
+  {#for p in products}<li>{p.name}</li>{/for}
+  {/fragment}
+</ul>
+```
+
+Each one has its class, with its name in capitals, and only the parameters it uses: here, `products` but not `query`. (A word of its HTML counts too: with a parameter called `p`, a `<p>` in the
+fragment makes it ask for it. Longer names avoid it.)
+
+```larimar
+ctx.render(Products.Rows { products: found });
+```
+
+So the rows are written in a single place, and the page and the search cannot end up different.
+
+**Several in one answer.** Each fragment also has a function that gives it as text, `rowsHtml`. With them two parts of the page are changed at once: htmx
+puts the first where `hx-target` says, and the one with `hx-swap-oob="true"` where its `id` is:
+
+```larimar
+ctx.html("${Products.rowsHtml(found)}${Products.counterHtml(found)}");
+```
+
+- **`{#fragment id=notice rendered=false}`** is not in the page: it exists only to be answered alone.
+- A fragment can be inside an `{#if}` or another fragment, but not inside a `{#for}`, because alone it would not know which turn it is. For one row, make it
+  a template of its own.
+
+### As text: mails, files and tests
+
+Each module has `html(...)`, which gives the page as a `String`, with the parameters in the order they were written:
 
 ```larimar
 mail.send(user.email, "Welcome", Welcome.html(user));
 ```
 
-### The tags
+That makes them easy to test, without a server:
+
+```larimar
+import std.test { check };
+import models { Product };
+import templates.products as Products;
+
+test function aNameCannotAddHtml(): void {
+    let products: Product[*] = [Product { id: 1, name: "<script>", price: 1.0 }];
+    let html: String = Products.rowsHtml(products);
+    check(html.contains("&lt;script&gt;"), "the name is escaped");
+    check(!html.contains("<script>"), "and there is no tag");
+}
+```
+
+### CSS, JavaScript and other braces
+
+A `{` is of the template only when a letter, a digit, `_`, `#`, `/`, `@`, `!` or `|` comes right after. So CSS and JavaScript written with spaces
+need nothing: `p { color: red }`, `() => { send(); }`. Neither does an object, `{a: 1}`.
+
+What does not fit is **code without spaces** (`{return 1}`) and **the repetitions of a pattern**: `pattern="[0-9]{4}"` goes out as `[0-9]4`. Between `{|` and
+`|}` everything is left as it is:
+
+```html
+<input name="year" {| pattern="[0-9]{4}" |}>
+```
+
+What is long goes better in a file of `public/`, which the templates do not touch.
+
+### Spaces
+
+A line that has only a block tag or a comment leaves nothing, not even an empty line, so the HTML comes out clean. In the middle of a line they are respected:
+`{#if a}x{/if} y` leaves the space.
+
+### What it becomes
+
+It is good to have seen it once, because the errors of the compiler speak of it. This template:
+
+```html
+{@models.Product p}
+{#if p.stock > 0}
+<b>{p.name}</b>
+{/if}
+```
+
+is this function in `src/templates/`:
+
+```larimar
+public function render(prismaOut: StringBuilder, p: Product): void {
+    // templates/card.html:2
+    if (p.stock > 0) {
+        prismaOut.add("<b>");
+        // templates/card.html:3
+        escapeHtmlInto(prismaOut, "${p.name}");
+        prismaOut.add("</b>\n");
+    }
+}
+```
+
+### When it does not build
+
+There are two kinds of error. **Of the template**, with its file and its line:
+
+| Message | What happens |
+|---|---|
+| `{#if} without {/if}` | it was not closed |
+| `{/if} where {/for} was expected` | they are crossed |
+| `'layouts/base' has no {#insert titel}` | a section the layout does not have |
+| `no template 'nope' to include` | the path goes from `templates/`, without `.html` |
+| `'parts/price' has parameters` | it is not included: it is rendered as text and passed |
+| `a {#fragment} cannot be inside a {#for}` | make it a template of its own |
+| `{#let} is not a tag here` | there are no more tags than the ones below |
+
+**Of the compiler**, in the generated file. Above the line it says there is a comment with the place of the template:
+
+| Message | What happens |
+|---|---|
+| `'models.Product' has no field 'nmae'` | a name is wrong |
+| `Use of undeclared variable 'total'` | its `{@...}` is missing |
+| `A value of type String? cannot be put inside a string` | it can be `null`: `??`, or an `{#if}` and `!` |
+| `A value of type models.Product cannot be put inside a string` | it is an object: one of its fields is missing |
+
+### All the tags
 
 | Tag | What it does |
 |---|---|
-| `{@models.User user}` | a parameter: `import models { User };` and `user: User` |
-| `{expr}` | the value of a Larimar expression, escaped for HTML (`&`, `<`, `>`, `"`, `'`) |
-| `{expr.raw}` | the value without escaping: only for HTML you trust |
+| `{@models.User user}` | a parameter |
+| `{expr}` | a value, escaped |
+| `{expr.raw}` | a value without escaping |
 | `{#if c}`, `{#else if c}`, `{#else}`, `{/if}` | conditions |
-| `{#for p in posts}` ... `{/for}` | a loop (also `{#for i, p in posts}`) |
-| `{#include base}` ... `{/include}` | `base` as layout: `{#title}...{/title}` fills its `{#insert title}`, the rest its `{#insert /}` |
-| `{#insert name}default{/insert}` | in a layout: where a section goes, and what goes when none is given |
-| `{#fragment id=list}` ... `{/fragment}` | a part also rendered alone (`listHtml`), with only the parameters it uses |
-| `{! comment !}` | nothing |
-| `{| text |}` | the text as it is, braces included |
+| `{#for p in list}`, `{#for i, p in list}`, `{/for}` | a loop |
+| `{#include layout}` ... `{/include}` | the page inside a layout |
+| `{#include part /}` | a piece without data |
+| `{#insert name}default{/insert}`, `{#insert /}` | in a layout: where a section goes, and where the rest |
+| `{#name}` ... `{/name}` | in an include: what goes in `{#insert name}` |
+| `{#fragment id=name}` ... `{/fragment}` | a part that can also be answered alone; `rendered=false`, only alone |
+| `{! comment !}` | nothing: it does not reach the page either |
+| `{\| text \|}` | the text as it is |
 | `{/}` | closes the last block |
 
-- **Expressions are Larimar:** `{p.title ?? "untitled"}`, `{user.age + 1}`. An error in one is an error of
-  the compiler, in the generated `.lar`, which has `// templates/profile.html:7` above each expression.
-- **CSS and JavaScript need nothing special:** a `{` followed by a space, a line break, or `name:`
-  (`{a: 1}`) is text.
-- **A line with only a block tag or a comment** leaves no empty line.
-- **A layout** has only `{#insert}`s, no parameters.
-- **A fragment** cannot be inside a `{#for}`; with `rendered=false` it is not in the page, only alone.
-
-### Fragments and htmx
-
-A fragment is a part of a page that can be sent alone: what htmx needs to replace a part without loading
-the whole page.
-
-```html
-<button hx-post="/posts" hx-target="#posts" hx-swap="outerHTML">Add</button>
-```
-
-```larimar
-r.post("/posts", (ctx: Context) -> {
-    // add the post, then answer only the list
-    ctx.render(Profile.PostList { posts: posts });
-});
-```
+They do not declare variables or call functions of the program: what is missing is prepared in the handler or in a method of the data.
 
 ## 10. Static files and shared state
 

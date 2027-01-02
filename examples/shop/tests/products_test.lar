@@ -1,0 +1,10 @@
+import std.test { check };
+import models { Product };
+import templates.products as Products;
+
+test function aNameCannotAddHtml(): void {
+    let products: Product[*] = [Product { id: 1, name: "<script>", price: 1.0 }];
+    let html: String = Products.rowsHtml(products);
+    check(html.contains("&lt;script&gt;"), "the name is escaped");
+    check(!html.contains("<script>"), "and there is no tag");
+}

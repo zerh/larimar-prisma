@@ -1,0 +1,9 @@
+public class Product {
+    let id: int32;
+    let name: String;
+    let price: float64;
+    let stock: int32 = 0;
+    let note: String? = null;
+
+    function soldOut(): bool { return self.stock == 0; }
+}
