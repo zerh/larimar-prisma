@@ -1,13 +1,12 @@
-# A search that answers while you type
+# Live search
 
-A page with a list, and a box that filters it with each letter. Without writing JavaScript: [htmx](https://htmx.org)
-asks the server, and the server answers with a piece of the same template.
+A list that is filtered with every keystroke, without writing JavaScript. [htmx](https://htmx.org) sends the request, and the server answers with a fragment of the same template that renders the page.
 
-<picture><source srcset="img/search-light.webp" media="(prefers-color-scheme: light)"><img src="img/search-dark.webp" width="640" height="400" alt="The search, with two people found"></picture>
+<picture><source srcset="img/search-light.webp" media="(prefers-color-scheme: light)"><img src="img/search-dark.webp" width="640" height="400" alt="The list, filtered by the text typed"></picture>
 
-You need [Larimar](https://zerh.github.io/larimar/) and the command `larimar prisma` ([how to install it](../manual.md#the-command-larimar-prisma)). It is also [in Spanish](search.es.md).
+**Requirements:** [Larimar](https://zerh.github.io/larimar/) and the `larimar prisma` command ([installation](../manual.md#the-command-larimar-prisma)). [Léelo en español](search.es.md).
 
-## The project
+## Create the project
 
 ```sh
 larimar prisma new people
@@ -16,7 +15,7 @@ cd people
 
 ## The data
 
-A class, and a function that gives the people. Here it is a list; with [MySQL](team.md), a database.
+A class for each person and a function that returns the list. In this tutorial the list is fixed; in [the MySQL tutorial](team.md) it comes from a database.
 
 **`src/models.lar`**
 
@@ -45,7 +44,7 @@ public function team(): Person[*] {
 
 ## The templates
 
-`base.html` is the layout: what every page has around it. It brings htmx, and Tailwind for the looks.
+`base.html` is the layout shared by every page. It loads htmx, and Tailwind CSS for the styles.
 
 **`templates/base.html`**
 
@@ -93,10 +92,9 @@ public function team(): Person[*] {
 {/include}
 ```
 
-- **The first line says what the template needs**: a list of `Person`. The compiler checks it, and a `{p.nmae}` does
-  not build.
-- **`{#fragment id=results}`** is a piece with a name: the page includes it, and it can also be sent alone.
-- **The `hx-` of the box** say: with each letter, ask `/people/search` and put what comes in `#people`.
+- **The first line declares what the template receives**: a list of `Person`. The compiler checks it, so a typo such as `{p.nmae}` is a build error.
+- **`{#fragment id=results}`** names a part of the page. It is rendered with the page, and it can also be sent on its own.
+- **The `hx-` attributes** of the input request `/people/search` on every keystroke and place the response in `#people`.
 
 ## The server
 
@@ -145,14 +143,16 @@ function main(): int32 {
 }
 ```
 
-`home` sends the whole page and `search` only the fragment, with the same template. That is the whole trick.
+`home` renders the whole page and `search` renders only the fragment. Both use the same template, so they always match.
 
-## Run it
+## Run the application
 
 ```sh
 larimar prisma dev
 ```
 
-Open `http://localhost:8080/people` and type `an`. Change a template and save it: `dev` builds again by itself.
+Open `http://localhost:8080/people` and type `an`. Every time you save a file, `dev` rebuilds and restarts the server.
 
-The whole code: [`examples/search`](https://github.com/zerh/larimar-prisma/tree/main/examples/search).
+---
+
+Complete code: [`examples/search`](https://github.com/zerh/larimar-prisma/tree/main/examples/search).

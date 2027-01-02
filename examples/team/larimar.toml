@@ -6,5 +6,15 @@ main = "src/main.lar"
 prisma = "../.."
 
 [c]
-include = ["/usr/include/mariadb"]
+flags = ["-O2"]
 system = ["mariadb"]
+
+[c.linux]
+include = ["/usr/include/mariadb"]
+
+[c.macos]                      # Apple Silicon; with Intel, /usr/local instead of /opt/homebrew
+include = ["/opt/homebrew/opt/mariadb-connector-c/include/mariadb"]
+flags = ["-L/opt/homebrew/opt/mariadb-connector-c/lib"]
+
+[c.windows]
+include = ["C:/msys64/ucrt64/include/mariadb"]

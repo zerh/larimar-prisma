@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <title>Prisma Tutorials</title>
-  <meta name="description" content="Applications made step by step with Prisma: a search, a database, log in, a chat, an API, and putting it on the internet.">
+  <meta name="description" content="Complete applications built step by step with Prisma: live search, databases, login, real-time chat, a REST API and deployment.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Larimar Prisma">
   <meta property="og:title" content="Prisma Tutorials">
-  <meta property="og:description" content="Applications made step by step, each one with its whole code.">
+  <meta property="og:description" content="Complete applications built step by step, on macOS, Windows or Linux.">
   <meta property="og:url" content="https://zerh.github.io/larimar-prisma/tutorials.html">
   <meta property="og:image" content="https://zerh.github.io/larimar-prisma/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -124,15 +124,15 @@
   <main>
     <div class="wrap top">
       <h1 data-t="h">Tutorials</h1>
-      <p class="lead" data-t-html="lead">Applications made step by step. Each one ends in something that works, with its whole code in the repository. You need Larimar and <a href="manual.html?lang=en#the-command-larimar-prisma">the command larimar prisma</a>.</p>
+      <p class="lead" data-t-html="lead">Complete applications built step by step on macOS, Windows or Linux. Requires Larimar and <a href="manual.html?lang=en#the-command-larimar-prisma">the larimar prisma command</a>.</p>
     </div>
     <div class="wrap">
       <ul class="cards">
         <li class="card">
           <picture><source srcset="tutorials/img/search-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/search-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
           <div class="card-text">
-            <h2><a href="manual.html?doc=search" data-t="search-t">A search that answers while you type</a></h2>
-            <p data-t="search-d">A list that filters with each letter, without writing JavaScript.</p>
+            <h2><a href="manual.html?doc=search" data-t="search-t">Live search</a></h2>
+            <p data-t="search-d">A list that is filtered with every keystroke, without writing JavaScript.</p>
             <p class="tags"><span>htmx</span><span data-t="search-x">templates</span></p>
           </div>
         </li>
@@ -140,42 +140,42 @@
           <picture><source srcset="tutorials/img/team-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/team-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
           <div class="card-text">
             <h2><a href="manual.html?doc=team" data-t="team-t">An application with MySQL or MariaDB</a></h2>
-            <p data-t="team-d">A team kept in a database, and a form that adds to it.</p>
+            <p data-t="team-d">A team stored in a database, and a form that adds new members.</p>
             <p class="tags"><span>MySQL</span><span>SQLite</span><span data-t="team-x">forms</span></p>
           </div>
         </li>
         <li class="card">
           <picture><source srcset="tutorials/img/login-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/login-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
           <div class="card-text">
-            <h2><a href="manual.html?doc=login" data-t="login-t">Sign up and log in</a></h2>
-            <p data-t="login-d">Accounts with well-kept passwords, and pages only for members.</p>
+            <h2><a href="manual.html?doc=login" data-t="login-t">Sign-up and login</a></h2>
+            <p data-t="login-d">User accounts with secure passwords, and pages restricted to registered users.</p>
             <p class="tags"><span>Argon2id</span><span data-t="login-x">sessions</span></p>
-            <p class="after" data-t="login-a">After the one of MySQL</p>
+            <p class="after" data-t="login-a">Requires the MySQL tutorial</p>
           </div>
         </li>
         <li class="card">
           <picture><source srcset="tutorials/img/chat-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/chat-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
           <div class="card-text">
-            <h2><a href="manual.html?doc=chat" data-t="chat-t">A live chat</a></h2>
-            <p data-t="chat-d">Rooms where what one writes appears at once for the others.</p>
+            <h2><a href="manual.html?doc=chat" data-t="chat-t">Real-time chat</a></h2>
+            <p data-t="chat-d">Chat rooms in which every message arrives immediately.</p>
             <p class="tags"><span>WebSockets</span><span data-t="chat-x">rooms</span></p>
           </div>
         </li>
         <li class="card">
           <picture><source srcset="tutorials/img/api-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/api-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
           <div class="card-text">
-            <h2><a href="manual.html?doc=api" data-t="api-t">A JSON API</a></h2>
-            <p data-t="api-d">List, add, change and remove, with a key for who writes.</p>
+            <h2><a href="manual.html?doc=api" data-t="api-t">A REST API with JSON</a></h2>
+            <p data-t="api-d">List, create, update and delete, with validation and an access key.</p>
             <p class="tags"><span>JSON</span><span>SQLite</span><span data-t="api-x">controllers</span></p>
           </div>
         </li>
         <li class="card">
           <picture><source srcset="tutorials/img/production-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/production-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
           <div class="card-text">
-            <h2><a href="manual.html?doc=production" data-t="production-t">Putting it on the internet</a></h2>
-            <p data-t="production-d">A domain with HTTPS, and somebody who starts it again if it falls.</p>
-            <p class="tags"><span>Caddy</span><span>systemd</span><span data-t="production-x">copies</span></p>
-            <p class="after" data-t="production-a">After the one of log in</p>
+            <h2><a href="manual.html?doc=production" data-t="production-t">Deploying to production</a></h2>
+            <p data-t="production-d">A Linux server with HTTPS, automatic restarts and backups.</p>
+            <p class="tags"><span>Docker</span><span>Caddy</span><span>systemd</span><span data-t="production-x">backups</span></p>
+            <p class="after" data-t="production-a">Requires the login tutorial</p>
           </div>
         </li>
       </ul>
@@ -199,13 +199,13 @@
     (function () {
       var ES = {
         manual: 'Manual', tutorials: 'Tutoriales', h: 'Tutoriales',
-        lead: 'Aplicaciones hechas paso a paso. Cada una termina en algo que funciona, con su código completo en el repositorio. Necesitas Larimar y <a href="manual.html?lang=es#el-comando-larimar-prisma">el comando larimar prisma</a>.',
-        'search-t': 'Un buscador que responde mientras escribes', 'search-d': 'Una lista que se filtra con cada letra, sin escribir JavaScript.', 'search-x': 'plantillas',
-        'team-t': 'Una aplicación con MySQL o MariaDB', 'team-d': 'Un equipo guardado en una base de datos, y un formulario para añadir.', 'team-x': 'formularios',
-        'login-t': 'Registro e inicio de sesión', 'login-d': 'Cuentas con contraseñas bien guardadas, y páginas solo para quien entró.', 'login-x': 'sesiones', 'login-a': 'Después del de MySQL',
-        'chat-t': 'Un chat en vivo', 'chat-d': 'Salas donde lo que uno escribe aparece enseguida para los demás.', 'chat-x': 'salas',
-        'api-t': 'Una API JSON', 'api-d': 'Listar, añadir, cambiar y quitar, con una clave para quien escribe.', 'api-x': 'controllers',
-        'production-t': 'Ponerla en internet', 'production-d': 'Un dominio con HTTPS, y alguien que la levanta si se cae.', 'production-x': 'copias', 'production-a': 'Después del de inicio de sesión',
+        lead: 'Aplicaciones completas construidas paso a paso en macOS, Windows o Linux. Requieren Larimar y <a href="manual.html?lang=es#el-comando-larimar-prisma">el comando larimar prisma</a>.',
+        'search-t': 'Un buscador en tiempo real', 'search-d': 'Una lista que se filtra con cada pulsación, sin escribir JavaScript.', 'search-x': 'plantillas',
+        'team-t': 'Una aplicación con MySQL o MariaDB', 'team-d': 'Un equipo guardado en una base de datos y un formulario para añadir miembros.', 'team-x': 'formularios',
+        'login-t': 'Registro e inicio de sesión', 'login-d': 'Cuentas de usuario con contraseñas seguras y páginas restringidas a usuarios registrados.', 'login-x': 'sesiones', 'login-a': 'Requiere el tutorial de MySQL',
+        'chat-t': 'Un chat en tiempo real', 'chat-d': 'Salas de chat en las que cada mensaje llega de inmediato.', 'chat-x': 'salas',
+        'api-t': 'Una API REST con JSON', 'api-d': 'Listar, crear, actualizar y eliminar, con validación y clave de acceso.', 'api-x': 'controllers',
+        'production-t': 'Despliegue en producción', 'production-d': 'Un servidor Linux con HTTPS, reinicio automático y copias de seguridad.', 'production-x': 'copias de seguridad', 'production-a': 'Requiere el tutorial de inicio de sesión',
         foot: 'Larimar Prisma, de la familia Larimar.'
       };
       var EN = {};

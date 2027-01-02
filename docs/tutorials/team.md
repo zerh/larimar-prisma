@@ -1,18 +1,69 @@
 # An application with MySQL or MariaDB
 
-A team kept in a database: a page that lists it, and a form that adds people.
+A team stored in a database: a page that lists its members and a form that adds new ones.
 
-<picture><source srcset="img/team-light.webp" media="(prefers-color-scheme: light)"><img src="img/team-dark.webp" width="640" height="400" alt="The list of the team and the form that adds to it"></picture>
+<picture><source srcset="img/team-light.webp" media="(prefers-color-scheme: light)"><img src="img/team-dark.webp" width="640" height="400" alt="The team list and the form that adds members"></picture>
 
-You need [Larimar](https://zerh.github.io/larimar/) and the command `larimar prisma` ([how to install it](../manual.md#the-command-larimar-prisma)). It is also [in Spanish](team.es.md).
+**Requirements:** [Larimar](https://zerh.github.io/larimar/) and the `larimar prisma` command ([installation](../manual.md#the-command-larimar-prisma)). [Léelo en español](team.es.md).
 
-## The database
+## Install the database
 
-On Debian and Ubuntu, the server and the C library that the program will use:
+You need the MariaDB server and its C client library, which the application links against.
+
+**macOS**
 
 ```sh
-sudo apt install mariadb-server libmariadb-dev
+brew install mariadb mariadb-connector-c
+brew services start mariadb
 ```
+
+**Windows (PowerShell)**
+
+```powershell
+winget install -e --id MariaDB.Server
+winget install -e --id MSYS2.MSYS2
+C:\msys64\usr\bin\pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libmariadbclient
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\msys64\ucrt64\bin", "User")
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+sudo apt install mariadb-server libmariadb-dev gcc
+```
+
+On Windows, [MSYS2](https://www.msys2.org) provides the C compiler and the library; the last line adds them to your `Path`, so open a new terminal afterwards. If the MariaDB installer asks for a password for `root`, keep it: you will use it in the next step.
+
+## Create the project
+
+```sh
+larimar prisma new team
+cd team
+```
+
+In `larimar.toml`, the `[c]` section declares the library, and each system says where it is installed:
+
+**`larimar.toml`**
+
+```toml
+[c]
+flags = ["-O2"]
+system = ["mariadb"]
+
+[c.linux]
+include = ["/usr/include/mariadb"]
+
+[c.macos]                      # Apple Silicon; with Intel, /usr/local instead of /opt/homebrew
+include = ["/opt/homebrew/opt/mariadb-connector-c/include/mariadb"]
+flags = ["-L/opt/homebrew/opt/mariadb-connector-c/lib"]
+
+[c.windows]
+include = ["C:/msys64/ucrt64/include/mariadb"]
+```
+
+With MySQL's own client library, use `mysqlclient` and its include folder instead.
+
+## Create the tables
 
 **`team.sql`**
 
@@ -30,44 +81,51 @@ create table people (
 insert into people (name, role) values ('Ana Peralta', 'Backend'), ('Luis Santana', 'Design');
 ```
 
-Put a password of yours instead of `change-me`, and run it:
+Replace `change-me` with a password of your own and run the script:
+
+**macOS**
+
+```sh
+mariadb < team.sql
+```
+
+**Windows (PowerShell)**
+
+```powershell
+Get-Content team.sql | & (Resolve-Path "C:\Program Files\MariaDB *\bin\mariadb.exe") -u root -p
+```
+
+**Linux (Debian, Ubuntu)**
 
 ```sh
 sudo mariadb < team.sql
 ```
 
-The application has a user of its own, which can only read and write in its tables.
+The application gets its own database user, with permission only to read and write its tables.
 
-## The project
+## Connect to the database
 
-```sh
-larimar prisma new team
-cd team
-```
+Prisma does not include a database driver. The example of Larimar for MySQL is a module of about 80 lines that calls the C library; download it into the project:
 
-Prisma brings no database: the program talks to the C library. In `larimar.toml`, `[c]` says which one:
-
-**`larimar.toml`**
-
-```toml
-[c]
-flags = ["-O2"]
-include = ["/usr/include/mariadb"]
-system = ["mariadb"]
-```
-
-With MySQL's own client they are `/usr/include/mysql` and `mysqlclient`; on another system,
-`mariadb_config --include --libs` says where it is.
-
-What talks to it is a module of some 80 lines that is already written, an example of Larimar. Copy it:
+**macOS**
 
 ```sh
 curl -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/mysql/src/database.lar
 ```
 
-It gives `open(...)` and a `Database` with one method, `query(sql, values)`.
+**Windows (PowerShell)**
 
-## The questions to the database
+```powershell
+curl.exe -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/mysql/src/database.lar
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+curl -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/mysql/src/database.lar
+```
+
+It provides `open(...)` and a `Database` class with one method, `query(sql, values)`. With it, the queries of the application are short:
 
 **`src/models.lar`**
 
@@ -103,15 +161,27 @@ public function add(name: String, role: String): void throws DatabaseError {
 }
 ```
 
-- **The values go in the `?`, never inside the text.** That way a name like `O'Neill` breaks nothing, and nobody can
-  write SQL in the form.
-- **Each request opens its connection**, because a connection is for one thread. It closes by itself when the function
-  ends.
-- **The password comes from the environment**, not from the code.
+- **Values are passed separately, through each `?`**, and never concatenated into the SQL. This prevents SQL injection, and a name such as `O'Neill` needs no special treatment.
+- **Each request opens its own connection**, because a connection belongs to a single thread. It is closed automatically when the function returns.
+- **The password is read from the environment**, not from the source code.
 
 ## The page
 
-The layout is the one of [the search](search.md): Tailwind, for the looks.
+The layout is the one from [the live search tutorial](search.md):
+
+**macOS**
+
+```sh
+curl -o templates/base.html https://raw.githubusercontent.com/zerh/larimar-prisma/main/examples/team/templates/base.html
+```
+
+**Windows (PowerShell)**
+
+```powershell
+curl.exe -o templates/base.html https://raw.githubusercontent.com/zerh/larimar-prisma/main/examples/team/templates/base.html
+```
+
+**Linux (Debian, Ubuntu)**
 
 ```sh
 curl -o templates/base.html https://raw.githubusercontent.com/zerh/larimar-prisma/main/examples/team/templates/base.html
@@ -228,20 +298,37 @@ function main(): int32 {
 }
 ```
 
-- **`r.csrf()`** refuses a form that does not come from a page of yours; that is why the form carries `_csrf`.
-- **After adding, a `redirect`**: if the person reloads the page, the form is not sent twice.
-- **If the database does not answer**, the reason goes to the log of the server and the person gets a 503.
+- **`r.csrf()`** rejects any form that was not served by your own pages; that is the purpose of the `_csrf` field.
+- **After inserting, the handler redirects**, so reloading the page does not submit the form again.
+- **If the database is not available**, the cause is written to the server log and the user receives a 503 response.
 
-## Run it
+## Run the application
+
+**macOS**
 
 ```sh
 DB_PASSWORD=change-me larimar prisma dev
 ```
 
-Open `http://localhost:8080/people`. The whole code: [`examples/team`](https://github.com/zerh/larimar-prisma/tree/main/examples/team).
+**Windows (PowerShell)**
 
-## With SQLite instead
+```powershell
+$env:DB_PASSWORD = "change-me"
+larimar prisma dev
+```
 
-For something small, a file is enough, and there is no server to install. Three things change: `database.lar` is the one of
-[`examples/sqlite`](https://github.com/zerh/larimar/tree/main/examples/sqlite) of Larimar, `system` is `["sqlite3"]` without the `include`, and `connect()` is
-`return open("team.db");`. In the table, the `id` is `integer primary key`.
+**Linux (Debian, Ubuntu)**
+
+```sh
+DB_PASSWORD=change-me larimar prisma dev
+```
+
+Open `http://localhost:8080/people`.
+
+## Use SQLite instead
+
+For a small application, SQLite needs no server: the whole database is a file. [The REST API tutorial](api.md) uses it. In this application, take the `database.lar` of that tutorial, set `system = ["sqlite3"]`, and make `connect()` return `open("team.db")`. In the table, `id` is `integer primary key`.
+
+---
+
+Complete code: [`examples/team`](https://github.com/zerh/larimar-prisma/tree/main/examples/team).

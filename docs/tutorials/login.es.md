@@ -1,12 +1,12 @@
 # Registro e inicio de sesión
 
-El equipo de [la aplicación con MySQL](team.es.md), solo para quien tiene una cuenta. Sigue en el mismo proyecto: haz ese primero.
+Cuentas de usuario para la aplicación del [tutorial de MySQL](team.es.md), de modo que solo los usuarios registrados puedan ver el equipo. Continúa en el mismo proyecto.
 
-<picture><source srcset="img/login-light.webp" media="(prefers-color-scheme: light)"><img src="img/login-dark.webp" width="640" height="400" alt="La página para entrar"></picture>
+<picture><source srcset="img/login-light.webp" media="(prefers-color-scheme: light)"><img src="img/login-dark.webp" width="640" height="400" alt="La página de inicio de sesión"></picture>
 
-Necesitas [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([cómo se instala](../manual.es.md#el-comando-larimar-prisma)). También está [en inglés](login.md).
+**Requisitos:** [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([instrucciones de instalación](../manual.es.md#el-comando-larimar-prisma)). [Read it in English](login.md).
 
-## La tabla
+## La tabla de usuarios
 
 **`users.sql`**
 
@@ -19,27 +19,64 @@ create table users (
 );
 ```
 
+**macOS**
+
+```sh
+mariadb < users.sql
+```
+
+**Windows (PowerShell)**
+
+```powershell
+Get-Content users.sql | & (Resolve-Path "C:\Program Files\MariaDB *\bin\mariadb.exe") -u root -p
+```
+
+**Linux (Debian, Ubuntu)**
+
 ```sh
 sudo mariadb < users.sql
 ```
 
-## Las contraseñas
+## Guardar las contraseñas de forma segura
 
-Una contraseña nunca se guarda: se guarda un hash hecho lento a propósito, para que quien robe la tabla no pueda probar millones
-por segundo. SHA-256 no sirve para esto, porque es rápido. [libsodium](https://doc.libsodium.org) lo hace bien, con Argon2id, en dos
-funciones:
+Una contraseña nunca debe guardarse. Se guarda un hash lento por diseño, para que un atacante que obtenga la tabla no pueda probar millones de contraseñas por segundo. Un hash de uso general como SHA-256 no es adecuado, porque es rápido. [libsodium](https://doc.libsodium.org) ofrece Argon2id, el algoritmo recomendado:
+
+**macOS**
+
+```sh
+brew install libsodium
+```
+
+**Windows (PowerShell)**
+
+```powershell
+C:\msys64\usr\bin\pacman -S --needed mingw-w64-ucrt-x86_64-libsodium
+```
+
+**Linux (Debian, Ubuntu)**
 
 ```sh
 sudo apt install libsodium-dev
 ```
+
+Añádela a `larimar.toml`:
 
 **`larimar.toml`**
 
 ```toml
 [c]
 flags = ["-O2"]
-include = ["/usr/include/mariadb"]
 system = ["mariadb", "sodium"]
+
+[c.linux]
+include = ["/usr/include/mariadb"]
+
+[c.macos]                      # Apple Silicon; with Intel, /usr/local instead of /opt/homebrew
+include = ["/opt/homebrew/opt/mariadb-connector-c/include/mariadb", "/opt/homebrew/include"]
+flags = ["-L/opt/homebrew/opt/mariadb-connector-c/lib", "-L/opt/homebrew/lib"]
+
+[c.windows]
+include = ["C:/msys64/ucrt64/include/mariadb"]
 ```
 
 **`src/passwords.lar`**
@@ -74,7 +111,7 @@ public function matches(hash: String?, password: String): bool {
 }
 ```
 
-## Los usuarios
+## Gestionar los usuarios
 
 **`src/users.lar`**
 
@@ -93,13 +130,13 @@ public function register(email: String, hash: String): void throws DatabaseError
 }
 ```
 
-`users` usa la conexión de `people`, así que en `src/people.lar` esa función pasa a ser `public`:
+Este módulo reutiliza la conexión de `people`, por lo que esa función debe ser `public`. En `src/people.lar`:
 
 ```larimar
 public function connect(): Database throws DatabaseError {
 ```
 
-Qué responder cuando la base falla ahora es de dos controllers, y va a un módulo:
+La respuesta ante un fallo de la base de datos ahora la comparten dos controllers, así que pasa a un módulo propio:
 
 **`src/failures.lar`**
 
@@ -119,9 +156,9 @@ public function failed(ctx: Context, e: DatabaseError): void {
 }
 ```
 
-## La página y su controller
+## Las páginas de registro e inicio de sesión
 
-Una plantilla sirve para las dos cosas, registrarse y entrar:
+Una sola plantilla sirve para ambas páginas:
 
 **`templates/account.html`**
 
@@ -225,13 +262,12 @@ function page(ctx: Context, isNew: bool, email: String, problem: String): void {
 }
 ```
 
-- **La sesión es una cookie firmada**: el navegador puede leerla, pero no cambiarla. Guarda solo el correo.
-- **El mensaje no dice cuál de los dos está mal**, y los dos casos tardan lo mismo: así la entrada no cuenta quién
-  tiene cuenta.
+- **La sesión es una cookie firmada**: el navegador puede leerla, pero no modificarla. Contiene únicamente el correo electrónico.
+- **El mensaje de error no revela si la cuenta existe**, y ambos casos tardan lo mismo en responder.
 
-## Cerrar la puerta
+## Restringir el acceso
 
-En la lista, un botón para salir:
+La lista muestra ahora quién inició sesión y un botón para cerrarla:
 
 **`templates/people.html`**
 
@@ -350,19 +386,42 @@ function main(): int32 {
 }
 ```
 
-`r.before("/*", ...)` corre antes de cada ruta del controller: una ruta nueva nace protegida, sin acordarse.
+`r.before("/*", ...)` se ejecuta antes de cada ruta del controller, de modo que cualquier ruta que se añada más adelante queda protegida por defecto.
 
-## A correr
+## Ejecutar la aplicación
 
-`PRISMA_SECRET` firma las sesiones. Sin él funcionan, pero se acaban cada vez que el servidor reinicia.
+`PRISMA_SECRET` es la clave que firma las sesiones. Sin ella, las sesiones terminan cada vez que se reinicia el servidor.
+
+**macOS**
 
 ```sh
-DB_PASSWORD=change-me PRISMA_SECRET=$(openssl rand -hex 32) larimar prisma dev
+export DB_PASSWORD=change-me
+export PRISMA_SECRET=$(openssl rand -hex 32)
+larimar prisma dev
 ```
 
-El código completo: [`examples/login`](https://github.com/zerh/larimar-prisma/tree/main/examples/login).
+**Windows (PowerShell)**
 
-## Lo que falta para una de verdad
+```powershell
+$env:DB_PASSWORD = "change-me"
+$env:PRISMA_SECRET = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+larimar prisma dev
+```
 
-Comprobar que el correo es suyo, recuperar la contraseña, y limitar cuántas veces se puede intentar. Además, salir quita la cookie de
-ese navegador, pero una copia de ella duraría hasta que venza (`sessionMaxAge`, 7 días).
+**Linux (Debian, Ubuntu)**
+
+```sh
+export DB_PASSWORD=change-me
+export PRISMA_SECRET=$(openssl rand -hex 32)
+larimar prisma dev
+```
+
+Abre `http://localhost:8080/people`: redirige a la página de inicio de sesión.
+
+## Antes de usarlo en producción
+
+Un sistema completo también debe verificar el correo electrónico, ofrecer la recuperación de la contraseña y limitar los intentos de inicio de sesión. Además, cerrar la sesión elimina la cookie del navegador, pero una copia seguiría siendo válida hasta su vencimiento (`sessionMaxAge`, 7 días por defecto).
+
+---
+
+Código completo: [`examples/login`](https://github.com/zerh/larimar-prisma/tree/main/examples/login).

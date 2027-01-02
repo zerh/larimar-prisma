@@ -1,12 +1,12 @@
-# Sign up and log in
+# Sign-up and login
 
-The team of [the application with MySQL](team.md), only for who has an account. It goes on in the same project: do that one first.
+User accounts for the application of [the MySQL tutorial](team.md), so that only registered users can see the team. It continues in the same project.
 
-<picture><source srcset="img/login-light.webp" media="(prefers-color-scheme: light)"><img src="img/login-dark.webp" width="640" height="400" alt="The page to log in"></picture>
+<picture><source srcset="img/login-light.webp" media="(prefers-color-scheme: light)"><img src="img/login-dark.webp" width="640" height="400" alt="The login page"></picture>
 
-You need [Larimar](https://zerh.github.io/larimar/) and the command `larimar prisma` ([how to install it](../manual.md#the-command-larimar-prisma)). It is also [in Spanish](login.es.md).
+**Requirements:** [Larimar](https://zerh.github.io/larimar/) and the `larimar prisma` command ([installation](../manual.md#the-command-larimar-prisma)). [Léelo en español](login.es.md).
 
-## The table
+## The users table
 
 **`users.sql`**
 
@@ -19,27 +19,64 @@ create table users (
 );
 ```
 
+**macOS**
+
+```sh
+mariadb < users.sql
+```
+
+**Windows (PowerShell)**
+
+```powershell
+Get-Content users.sql | & (Resolve-Path "C:\Program Files\MariaDB *\bin\mariadb.exe") -u root -p
+```
+
+**Linux (Debian, Ubuntu)**
+
 ```sh
 sudo mariadb < users.sql
 ```
 
-## The passwords
+## Store passwords securely
 
-A password is never kept: what is kept is a hash made slow on purpose, so that whoever steals the table cannot try millions per
-second. SHA-256 does not serve for this, because it is fast. [libsodium](https://doc.libsodium.org) does it well, with Argon2id, in two
-functions:
+A password must never be stored. What is stored is a hash that is slow by design, so that an attacker who obtains the table cannot test millions of passwords per second. A general-purpose hash such as SHA-256 is not suitable, because it is fast. [libsodium](https://doc.libsodium.org) provides Argon2id, the recommended algorithm:
+
+**macOS**
+
+```sh
+brew install libsodium
+```
+
+**Windows (PowerShell)**
+
+```powershell
+C:\msys64\usr\bin\pacman -S --needed mingw-w64-ucrt-x86_64-libsodium
+```
+
+**Linux (Debian, Ubuntu)**
 
 ```sh
 sudo apt install libsodium-dev
 ```
+
+Add it to `larimar.toml`:
 
 **`larimar.toml`**
 
 ```toml
 [c]
 flags = ["-O2"]
-include = ["/usr/include/mariadb"]
 system = ["mariadb", "sodium"]
+
+[c.linux]
+include = ["/usr/include/mariadb"]
+
+[c.macos]                      # Apple Silicon; with Intel, /usr/local instead of /opt/homebrew
+include = ["/opt/homebrew/opt/mariadb-connector-c/include/mariadb", "/opt/homebrew/include"]
+flags = ["-L/opt/homebrew/opt/mariadb-connector-c/lib", "-L/opt/homebrew/lib"]
+
+[c.windows]
+include = ["C:/msys64/ucrt64/include/mariadb"]
 ```
 
 **`src/passwords.lar`**
@@ -74,7 +111,7 @@ public function matches(hash: String?, password: String): bool {
 }
 ```
 
-## The users
+## Manage the users
 
 **`src/users.lar`**
 
@@ -93,13 +130,13 @@ public function register(email: String, hash: String): void throws DatabaseError
 }
 ```
 
-`users` uses the connection of `people`, so in `src/people.lar` that function becomes `public`:
+This module reuses the connection of `people`, so that function must be `public`. In `src/people.lar`:
 
 ```larimar
 public function connect(): Database throws DatabaseError {
 ```
 
-What to answer when the database fails is now for two controllers, and goes to a module:
+The response to a database failure is now shared by two controllers, so it moves to its own module:
 
 **`src/failures.lar`**
 
@@ -119,9 +156,9 @@ public function failed(ctx: Context, e: DatabaseError): void {
 }
 ```
 
-## The page and its controller
+## The sign-up and login pages
 
-One template serves for both, signing up and logging in:
+A single template serves both pages:
 
 **`templates/account.html`**
 
@@ -225,13 +262,12 @@ function page(ctx: Context, isNew: bool, email: String, problem: String): void {
 }
 ```
 
-- **The session is a signed cookie**: the browser can read it, but not change it. It keeps only the email.
-- **The message does not say which of the two is wrong**, and both cases take the same time: that way the log in does not tell who has
-  an account.
+- **The session is a signed cookie**: the browser can read it, but cannot modify it. It contains only the email address.
+- **The error message does not reveal whether the account exists**, and both cases take the same time to answer.
 
-## Closing the door
+## Restrict access
 
-In the list, a button to log out:
+The list now shows who is logged in and a button to log out:
 
 **`templates/people.html`**
 
@@ -350,19 +386,42 @@ function main(): int32 {
 }
 ```
 
-`r.before("/*", ...)` runs before every route of the controller: a new route is born protected, without remembering it.
+`r.before("/*", ...)` runs before every route of the controller, so any route added later is protected by default.
 
-## Run it
+## Run the application
 
-`PRISMA_SECRET` signs the sessions. Without it they work, but they end each time the server restarts.
+`PRISMA_SECRET` is the key that signs the sessions. Without it, sessions end every time the server restarts.
+
+**macOS**
 
 ```sh
-DB_PASSWORD=change-me PRISMA_SECRET=$(openssl rand -hex 32) larimar prisma dev
+export DB_PASSWORD=change-me
+export PRISMA_SECRET=$(openssl rand -hex 32)
+larimar prisma dev
 ```
 
-The whole code: [`examples/login`](https://github.com/zerh/larimar-prisma/tree/main/examples/login).
+**Windows (PowerShell)**
 
-## What is missing for a real one
+```powershell
+$env:DB_PASSWORD = "change-me"
+$env:PRISMA_SECRET = [guid]::NewGuid().ToString("N") + [guid]::NewGuid().ToString("N")
+larimar prisma dev
+```
 
-Checking that the email is theirs, recovering the password, and limiting how many times one can try. Also, logging out removes the cookie from
-that browser, but a copy of it would last until it expires (`sessionMaxAge`, 7 days).
+**Linux (Debian, Ubuntu)**
+
+```sh
+export DB_PASSWORD=change-me
+export PRISMA_SECRET=$(openssl rand -hex 32)
+larimar prisma dev
+```
+
+Open `http://localhost:8080/people`: it redirects to the login page.
+
+## Before using it in production
+
+A complete system also needs to verify the email address, offer password recovery and limit the number of login attempts. In addition, logging out deletes the cookie from the browser, but a copy of it would remain valid until it expires (`sessionMaxAge`, 7 days by default).
+
+---
+
+Complete code: [`examples/login`](https://github.com/zerh/larimar-prisma/tree/main/examples/login).

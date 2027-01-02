@@ -391,17 +391,17 @@ r.get("/login", (ctx: Context) -> {
 
 ## 9. Templates
 
-A template is a file of HTML with some tags of its own. They are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference), with one
-difference: **they are not read while the server runs**. `larimar prisma` turns each one into a Larimar module, and the compiler builds
+A template is an HTML file with tags of its own. They are written like [Quarkus Qute](https://quarkus.io/guides/qute-reference), with one
+difference: **they are not interpreted at run time**. `larimar prisma` turns each one into a Larimar module, and the compiler builds
 it with the rest. So:
 
-- A name that does not exist, or a type that does not fit, **does not compile**. Nobody finds it opening the page.
-- There is nothing to read or to interpret in each request: writing the page is joining texts.
-- The templates go inside the program. On the server there is no `templates/` to copy.
+- A name that does not exist, or a type that does not fit, **does not compile**. The error never reaches the users.
+- No file is read or parsed on each request: rendering a page is concatenating texts.
+- The templates are part of the executable. There is no `templates/` folder to copy to the server.
 
 This chapter uses a small shop, whose whole code is in [`examples/shop`](https://github.com/zerh/larimar-prisma/tree/main/examples/shop).
 
-### Where they go
+### Location
 
 ```
 shop/
@@ -417,7 +417,7 @@ shop/
 digits and `_`: `my-page.html` is not valid. `larimar prisma dev` generates them by itself; without it, run `larimar prisma` before
 `larimar build`.
 
-### A whole template
+### A complete example
 
 **`src/models.lar`**
 
@@ -482,7 +482,7 @@ r.get("/products", (ctx: Context) -> {
 });
 ```
 
-What follows explains it piece by piece.
+The following sections explain each part.
 
 ### Parameters: `{@type name}`
 
@@ -516,7 +516,7 @@ Between braces goes **an expression of Larimar**, not a small language apart: fi
 - **It starts with a letter, a digit or `_`.** `{"hello"}` or `{(a + b) * 2}` are left as they are, as text. Turn them around: `{2 * (a + b)}`.
 - **What needs calculating goes in a method**, as `soldOut()` above. The template reads better, and the method serves elsewhere.
 
-### What can be `null`
+### Optional values
 
 A `String?` cannot be written as it is: the compiler asks what to do when there is none. There are two answers:
 
@@ -623,11 +623,11 @@ and `{#user}{me}{/user}` in the page.
 {/include}
 ```
 
-### Pieces that repeat
+### Reusable components
 
-A piece without data is included as a layout without anything inside: `{#include parts/menu /}`.
+A component without data is included directly: `{#include parts/menu /}`.
 
-A piece **with** data is a template with its parameters, and it cannot be included. It is rendered as text and passed as a parameter, with `.raw`, because
+A component **with** data is a template with parameters, and it cannot be included. It is rendered as text and passed as a parameter, with `.raw` because
 it is already HTML:
 
 **`templates/parts/price.html`**
@@ -645,7 +645,7 @@ ctx.render(Offer.Page { price: Price.html(3.5) });      // in offer.html: {@Stri
 
 ### Fragments and htmx
 
-A fragment is a piece of a page with a name. It goes in the page as if it were not there, and **it can also be answered alone**, which is what
+A fragment is a named part of a page. It goes in the page as if it were not there, and **it can also be answered alone**, which is what
 [htmx](https://htmx.org) needs to change a part without loading the whole page:
 
 ```html
@@ -717,7 +717,7 @@ What is long goes better in a file of `public/`, which the templates do not touc
 A line that has only a block tag or a comment leaves nothing, not even an empty line, so the HTML comes out clean. In the middle of a line they are respected:
 `{#if a}x{/if} y` leaves the space.
 
-### What it becomes
+### Generated code
 
 It is good to have seen it once, because the errors of the compiler speak of it. This template:
 
@@ -742,7 +742,7 @@ public function render(prismaOut: StringBuilder, p: Product): void {
 }
 ```
 
-### When it does not build
+### Build errors
 
 There are two kinds of error. **Of the template**, with its file and its line:
 
@@ -765,7 +765,7 @@ There are two kinds of error. **Of the template**, with its file and its line:
 | `A value of type String? cannot be put inside a string` | it can be `null`: `??`, or an `{#if}` and `!` |
 | `A value of type models.Product cannot be put inside a string` | it is an object: one of its fields is missing |
 
-### All the tags
+### Tag reference
 
 | Tag | What it does |
 |---|---|
@@ -775,7 +775,7 @@ There are two kinds of error. **Of the template**, with its file and its line:
 | `{#if c}`, `{#else if c}`, `{#else}`, `{/if}` | conditions |
 | `{#for p in list}`, `{#for i, p in list}`, `{/for}` | a loop |
 | `{#include layout}` ... `{/include}` | the page inside a layout |
-| `{#include part /}` | a piece without data |
+| `{#include part /}` | a component without data |
 | `{#insert name}default{/insert}`, `{#insert /}` | in a layout: where a section goes, and where the rest |
 | `{#name}` ... `{/name}` | in an include: what goes in `{#insert name}` |
 | `{#fragment id=name}` ... `{/fragment}` | a part that can also be answered alone; `rendered=false`, only alone |

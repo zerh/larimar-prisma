@@ -1,16 +1,38 @@
-# A JSON API
+# A REST API with JSON
 
-An API that lists, adds, changes and removes tasks, for an application of a phone or a page made apart. It keeps them in a SQLite file, so there is no
-server of databases to install.
+An API that lists, creates, updates and deletes tasks, for a mobile application or a separate front end. The data is stored in SQLite, so there is no database server to install.
 
-<picture><source srcset="img/api-light.webp" media="(prefers-color-scheme: light)"><img src="img/api-dark.webp" width="640" height="400" alt="The API, answering in a terminal"></picture>
+<picture><source srcset="img/api-light.webp" media="(prefers-color-scheme: light)"><img src="img/api-dark.webp" width="640" height="400" alt="Responses of the API in a terminal"></picture>
 
-You need [Larimar](https://zerh.github.io/larimar/) and the command `larimar prisma` ([how to install it](../manual.md#the-command-larimar-prisma)). It is also [in Spanish](api.es.md).
+**Requirements:** [Larimar](https://zerh.github.io/larimar/) and the `larimar prisma` command ([installation](../manual.md#the-command-larimar-prisma)). [Léelo en español](api.es.md).
 
-## The project
+## Create the project
+
+First, install the SQLite library. macOS already includes it.
+
+**macOS**
 
 ```sh
-sudo apt install libsqlite3-dev        # Debian and Ubuntu; macOS has it
+xcode-select --install        # only if you do not have the command line tools yet
+```
+
+**Windows (PowerShell)**
+
+```powershell
+winget install -e --id MSYS2.MSYS2
+C:\msys64\usr\bin\pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\msys64\ucrt64\bin", "User")
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+sudo apt install libsqlite3-dev gcc
+```
+
+On Windows, [MSYS2](https://www.msys2.org) provides the C compiler and the library; the last line adds them to your `Path`, so open a new terminal afterwards.
+
+```sh
 larimar prisma new api
 cd api
 ```
@@ -23,15 +45,29 @@ flags = ["-O2"]
 system = ["sqlite3"]
 ```
 
-What talks to SQLite is a module that is already written, an example of Larimar:
+The example of Larimar for SQLite is a module that calls the C library; download it into the project:
+
+**macOS**
 
 ```sh
 curl -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/sqlite/src/database.lar
 ```
 
-## The tasks
+**Windows (PowerShell)**
 
-Each function is a question to the database, and gives a `Table`: what Prisma turns into JSON.
+```powershell
+curl.exe -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/sqlite/src/database.lar
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+curl -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/sqlite/src/database.lar
+```
+
+## Data access
+
+Each function runs one query and returns a `Table`, which Prisma converts to JSON.
 
 **`src/tasks.lar`**
 
@@ -77,8 +113,8 @@ function taskOf(row: String?[]): Table {
 }
 ```
 
-- **The values go in the `?`**, never inside the SQL.
-- **`returning`** gives the row as it was kept, with its `id`: there is no need to ask again.
+- **Values are passed through each `?`**, never concatenated into the SQL.
+- **`returning`** gives back the stored row, including its `id`, without a second query.
 
 ## The server
 
@@ -191,32 +227,72 @@ function main(): int32 {
 }
 ```
 
-- **Each thing has its status**: 201 when it is created, 204 when there is nothing to say, 400 if the body is not JSON, 401 without the key, 404 if there is no
-  such task and 422 if the data is not valid.
-- **What comes in is not trusted.** `body.title is String t` asks if it is there and if it is a text; a number, or nothing, goes to the 422.
-- **The errors have all the same shape**, `{"error": "..."}`, so who uses the API reads them in one way.
-- **The key is compared with `sameBytes`**, which takes the same time wherever it differs: with `==` it could be guessed letter by letter.
-- **An empty list** goes out by hand as `[]`, because an empty `Table` is written `{}`.
+- **Each outcome has its status code**: 201 when a task is created, 204 when it is deleted, 400 if the body is not valid JSON, 401 without the key, 404 if the task does not exist and 422 if the data is not valid.
+- **Input is always validated.** `body.title is String t` checks that the field exists and is a text; otherwise, the response is a 422.
+- **All errors have the same format**, `{"error": "..."}`, so clients can handle them in one place.
+- **The key is compared with `sameBytes`**, which takes constant time. Comparing with `==` would allow an attacker to deduce it character by character.
+- **An empty list is sent explicitly as `[]`**, because an empty `Table` is serialized as `{}`.
 
-## Run it
+## Run the application
+
+**macOS**
 
 ```sh
 API_KEY=secret larimar prisma dev
 ```
 
-And from another terminal:
+**Windows (PowerShell)**
 
-```sh
-curl localhost:8080/api/tasks -H "Authorization: Bearer secret" -d '{"title": "Buy coffee"}'
-curl -X PATCH localhost:8080/api/tasks/1 -H "Authorization: Bearer secret" -d '{"done": true}'
-curl "localhost:8080/api/tasks?done=true"
-curl -X DELETE localhost:8080/api/tasks/1 -H "Authorization: Bearer secret"
+```powershell
+$env:API_KEY = "secret"
+larimar prisma dev
 ```
 
-The third one answers:
+**Linux (Debian, Ubuntu)**
+
+```sh
+API_KEY=secret larimar prisma dev
+```
+
+From another terminal, create a task, mark it as done, list the completed ones and delete it:
+
+**macOS**
+
+```sh
+KEY="Authorization: Bearer secret"
+curl http://localhost:8080/api/tasks -H "$KEY" -d '{"title": "Buy coffee"}'
+curl -X PATCH http://localhost:8080/api/tasks/1 -H "$KEY" -d '{"done": true}'
+curl "http://localhost:8080/api/tasks?done=true"
+curl -X DELETE http://localhost:8080/api/tasks/1 -H "$KEY"
+```
+
+**Windows (PowerShell)**
+
+```powershell
+$api = "http://localhost:8080/api/tasks"
+$key = @{ Authorization = "Bearer secret" }
+Invoke-RestMethod $api -Method Post -Headers $key -Body '{"title": "Buy coffee"}'
+Invoke-RestMethod "$api/1" -Method Patch -Headers $key -Body '{"done": true}'
+Invoke-RestMethod "${api}?done=true"
+Invoke-RestMethod "$api/1" -Method Delete -Headers $key
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+KEY="Authorization: Bearer secret"
+curl http://localhost:8080/api/tasks -H "$KEY" -d '{"title": "Buy coffee"}'
+curl -X PATCH http://localhost:8080/api/tasks/1 -H "$KEY" -d '{"done": true}'
+curl "http://localhost:8080/api/tasks?done=true"
+curl -X DELETE http://localhost:8080/api/tasks/1 -H "$KEY"
+```
+
+The list of completed tasks is:
 
 ```js
 [{"id": 1, "title": "Buy coffee", "done": true}]
 ```
 
-The whole code: [`examples/api`](https://github.com/zerh/larimar-prisma/tree/main/examples/api).
+---
+
+Complete code: [`examples/api`](https://github.com/zerh/larimar-prisma/tree/main/examples/api).

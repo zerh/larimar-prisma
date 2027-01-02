@@ -1,17 +1,19 @@
-# Un chat en vivo
+# Un chat en tiempo real
 
-Salas donde lo que uno escribe aparece enseguida delante de los demás. Se hace con un WebSocket: una conexión que se queda abierta.
+Salas de chat en las que cada mensaje llega de inmediato a los demás participantes. Usan WebSockets: conexiones que permanecen abiertas entre el navegador y el servidor.
 
-<picture><source srcset="img/chat-light.webp" media="(prefers-color-scheme: light)"><img src="img/chat-dark.webp" width="640" height="400" alt="Una sala del chat"></picture>
+<picture><source srcset="img/chat-light.webp" media="(prefers-color-scheme: light)"><img src="img/chat-dark.webp" width="640" height="400" alt="Una sala de chat con varios mensajes"></picture>
 
-Necesitas [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([cómo se instala](../manual.es.md#el-comando-larimar-prisma)). También está [en inglés](chat.md).
+**Requisitos:** [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([instrucciones de instalación](../manual.es.md#el-comando-larimar-prisma)). [Read it in English](chat.md).
 
-## El servidor
+## Crear el proyecto
 
 ```sh
 larimar prisma new chat
 cd chat
 ```
+
+## El servidor
 
 **`src/main.lar`**
 
@@ -67,10 +69,10 @@ function main(): int32 {
 }
 ```
 
-- **Tres momentos**: alguien entra (`opened`), escribe (`received`) o se va (`closed`).
-- **`s.join(sala)`** lo mete en una sala y **`s.toRoom(sala, texto)`** les escribe a todos los que están en ella.
-- **`s.set` y `s.get`** guardan lo que sabes de cada uno mientras dura la conexión.
-- **`live`** escribe en una sala desde fuera: aquí, una ruta normal.
+- **Un handler responde a tres eventos**: un usuario se conecta (`opened`), envía un mensaje (`received`) o se desconecta (`closed`).
+- **`s.join(room)`** añade al usuario a una sala, y **`s.toRoom(room, text)`** envía un mensaje a todos sus participantes.
+- **`s.set` y `s.get`** guardan datos de cada usuario mientras dura la conexión.
+- **`live`** envía mensajes a una sala desde cualquier otra parte del servidor; en este caso, desde una ruta normal.
 
 ## La página
 
@@ -130,19 +132,36 @@ function main(): int32 {
 </html>
 ```
 
-Lo que llega se pone con `textContent`, nunca con `innerHTML`: un mensaje con HTML se ve como texto y no ejecuta nada. Y si la
-conexión se cae, la página lo intenta otra vez, cada vez un poco más tarde.
+Los mensajes se insertan con `textContent`, nunca con `innerHTML`, de modo que cualquier HTML que contengan se muestra como texto y no se ejecuta. Si se pierde la conexión, la página vuelve a conectarse, con una espera algo mayor tras cada intento.
 
-## A correr
+## Ejecutar la aplicación
 
 ```sh
 larimar prisma dev
 ```
 
-Abre `http://localhost:8080/#cafe` en dos ventanas y escribe. Y desde una terminal:
+Abre `http://localhost:8080/#cafe` en dos ventanas y escribe en cualquiera de ellas. Para enviar un mensaje desde el servidor:
+
+**macOS**
 
 ```sh
-curl -d "Lunch is ready" localhost:8080/news/cafe
+curl -d "Lunch is ready" http://localhost:8080/news/cafe
 ```
 
-Esa ruta deja escribir a cualquiera: en una de verdad, pide una clave, como en [la API](api.es.md). El código completo: [`examples/chat`](https://github.com/zerh/larimar-prisma/tree/main/examples/chat).
+**Windows (PowerShell)**
+
+```powershell
+curl.exe -d "Lunch is ready" http://localhost:8080/news/cafe
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+curl -d "Lunch is ready" http://localhost:8080/news/cafe
+```
+
+Esa ruta acepta mensajes de cualquiera. En una aplicación real, exige una clave, como en [el tutorial de la API REST](api.es.md).
+
+---
+
+Código completo: [`examples/chat`](https://github.com/zerh/larimar-prisma/tree/main/examples/chat).

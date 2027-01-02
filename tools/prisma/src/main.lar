@@ -215,6 +215,22 @@ function build(larimarc: String): bool {
 }
 
 /**
+ * Windows does not let a program that is running be written over, and the build writes the program while the
+ * server before it still runs. So there the server is a copy, changed when nobody uses it.
+ */
+function replace(built: String, program: String): void {
+    for (i in 0..20) {                                   // the file is free a moment after its program ends
+        try {
+            Files.copy(built, program);
+            return;
+        } catch (IoError e) {
+            if (i == 19) { println("prisma: ${Files.message(e)}"); }
+        }
+        Time.sleep(100);
+    }
+}
+
+/**
  * Builds and runs the project, and again each time a file of templates/, src/ or public/ (or larimar.toml)
  * changes: the server that runs stays until a new build works, so an error leaves it as it was.
  */
@@ -227,7 +243,8 @@ function dev(): int32 {
     let home: String = Os.env("LARIMAR_HOME") ?? "";
     let windows: bool = Os.programPath().endsWith(".exe");
     let larimarc: String = Path.join(Path.join(home, "bin"), windows ? "larimarc.exe" : "larimarc");
-    let program: String = Path.join("build", windows ? "${name}.exe" : name);
+    let built: String = Path.join("build", windows ? "${name}.exe" : name);
+    let program: String = windows ? Path.absolute(Path.join("build", "${name}-dev.exe")) : built;      // Windows: see replace()
     let server: Process? = null;
     let running: bool = false;
     let seen: String = "";
@@ -243,6 +260,7 @@ function dev(): int32 {
                     server!.wait(-1);
                 }
                 server = { program: program, shareConsole: true };
+                if (windows) { replace(built, program); }
                 try {
                     server!.start();
                     running = true;

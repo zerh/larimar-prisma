@@ -1,13 +1,12 @@
-# Un buscador que responde mientras escribes
+# Un buscador en tiempo real
 
-Una página con una lista, y una caja que la filtra con cada letra. Sin escribir JavaScript: [htmx](https://htmx.org)
-le pregunta al servidor, y el servidor responde con un pedazo de la misma plantilla.
+Una lista que se filtra con cada pulsación, sin escribir JavaScript. [htmx](https://htmx.org) envía la petición y el servidor responde con un fragmento de la misma plantilla que genera la página.
 
-<picture><source srcset="img/search-light.webp" media="(prefers-color-scheme: light)"><img src="img/search-dark.webp" width="640" height="400" alt="El buscador, con las personas que encontró"></picture>
+<picture><source srcset="img/search-light.webp" media="(prefers-color-scheme: light)"><img src="img/search-dark.webp" width="640" height="400" alt="La lista, filtrada según el texto escrito"></picture>
 
-Necesitas [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([cómo se instala](../manual.es.md#el-comando-larimar-prisma)). También está [en inglés](search.md).
+**Requisitos:** [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([instrucciones de instalación](../manual.es.md#el-comando-larimar-prisma)). [Read it in English](search.md).
 
-## El proyecto
+## Crear el proyecto
 
 ```sh
 larimar prisma new people
@@ -16,7 +15,7 @@ cd people
 
 ## Los datos
 
-Una clase, y una función que da las personas. Aquí es una lista; con [MySQL](team.es.md), una base de datos.
+Una clase para cada persona y una función que devuelve la lista. En este tutorial la lista es fija; en [el tutorial de MySQL](team.es.md) proviene de una base de datos.
 
 **`src/models.lar`**
 
@@ -45,7 +44,7 @@ public function team(): Person[*] {
 
 ## Las plantillas
 
-`base.html` es el marco: lo que toda página tiene alrededor. Trae htmx, y Tailwind para el aspecto.
+`base.html` es el layout que comparten todas las páginas. Carga htmx, y Tailwind CSS para los estilos.
 
 **`templates/base.html`**
 
@@ -93,10 +92,9 @@ public function team(): Person[*] {
 {/include}
 ```
 
-- **La primera línea dice lo que la plantilla necesita**: una lista de `Person`. El compilador la revisa, y un
-  `{p.nmae}` no compila.
-- **`{#fragment id=results}`** es un pedazo con nombre: la página lo incluye, y también se puede enviar solo.
-- **Los `hx-` de la caja** dicen: con cada letra, pide `/people/search` y pon lo que llegue en `#people`.
+- **La primera línea declara lo que recibe la plantilla**: una lista de `Person`. El compilador la verifica, así que un error como `{p.nmae}` impide compilar.
+- **`{#fragment id=results}`** da nombre a una parte de la página. Se genera con la página, y también puede enviarse por separado.
+- **Los atributos `hx-`** del campo solicitan `/people/search` con cada pulsación y colocan la respuesta en `#people`.
 
 ## El servidor
 
@@ -145,14 +143,16 @@ function main(): int32 {
 }
 ```
 
-`home` envía la página completa y `search` solo el fragmento, con la misma plantilla. Ese es todo el truco.
+`home` genera la página completa y `search` solo el fragmento. Ambos usan la misma plantilla, por lo que siempre coinciden.
 
-## A correr
+## Ejecutar la aplicación
 
 ```sh
 larimar prisma dev
 ```
 
-Abre `http://localhost:8080/people` y escribe `an`. Cambia una plantilla y guárdala: `dev` vuelve a compilar solo.
+Abre `http://localhost:8080/people` y escribe `an`. Cada vez que guardas un archivo, `dev` recompila y reinicia el servidor.
 
-El código completo: [`examples/search`](https://github.com/zerh/larimar-prisma/tree/main/examples/search).
+---
+
+Código completo: [`examples/search`](https://github.com/zerh/larimar-prisma/tree/main/examples/search).

@@ -1,16 +1,38 @@
-# Una API JSON
+# Una API REST con JSON
 
-Una API que lista, añade, cambia y quita tareas, para la aplicación de un teléfono o una página hecha aparte. Las guarda en un archivo de SQLite, así que
-no hay un servidor de base de datos que instalar.
+Una API que lista, crea, actualiza y elimina tareas, para una aplicación móvil o un front end independiente. Los datos se guardan en SQLite, por lo que no hay que instalar un servidor de base de datos.
 
-<picture><source srcset="img/api-light.webp" media="(prefers-color-scheme: light)"><img src="img/api-dark.webp" width="640" height="400" alt="La API, respondiendo en una terminal"></picture>
+<picture><source srcset="img/api-light.webp" media="(prefers-color-scheme: light)"><img src="img/api-dark.webp" width="640" height="400" alt="Respuestas de la API en una terminal"></picture>
 
-Necesitas [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([cómo se instala](../manual.es.md#el-comando-larimar-prisma)). También está [en inglés](api.md).
+**Requisitos:** [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([instrucciones de instalación](../manual.es.md#el-comando-larimar-prisma)). [Read it in English](api.md).
 
-## El proyecto
+## Crear el proyecto
+
+Primero, instala la librería de SQLite. macOS ya la incluye.
+
+**macOS**
 
 ```sh
-sudo apt install libsqlite3-dev        # Debian y Ubuntu; macOS la trae
+xcode-select --install        # solo si aún no tienes las herramientas de línea de comandos
+```
+
+**Windows (PowerShell)**
+
+```powershell
+winget install -e --id MSYS2.MSYS2
+C:\msys64\usr\bin\pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-sqlite3
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";C:\msys64\ucrt64\bin", "User")
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+sudo apt install libsqlite3-dev gcc
+```
+
+En Windows, [MSYS2](https://www.msys2.org) proporciona el compilador de C y la librería; la última línea los añade al `Path`, por lo que después hay que abrir una terminal nueva.
+
+```sh
 larimar prisma new api
 cd api
 ```
@@ -23,15 +45,29 @@ flags = ["-O2"]
 system = ["sqlite3"]
 ```
 
-Lo que habla con SQLite es un módulo que ya está escrito, un ejemplo de Larimar:
+El ejemplo de Larimar para SQLite es un módulo que llama a la librería de C; descárgalo en el proyecto:
+
+**macOS**
 
 ```sh
 curl -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/sqlite/src/database.lar
 ```
 
-## Las tareas
+**Windows (PowerShell)**
 
-Cada función es una pregunta a la base, y da una `Table`: lo que Prisma convierte en JSON.
+```powershell
+curl.exe -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/sqlite/src/database.lar
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+curl -o src/database.lar https://raw.githubusercontent.com/zerh/larimar/main/examples/sqlite/src/database.lar
+```
+
+## Acceso a los datos
+
+Cada función ejecuta una consulta y devuelve una `Table`, que Prisma convierte en JSON.
 
 **`src/tasks.lar`**
 
@@ -77,8 +113,8 @@ function taskOf(row: String?[]): Table {
 }
 ```
 
-- **Los valores van en los `?`**, nunca dentro del SQL.
-- **`returning`** da la fila como quedó guardada, con su `id`: no hay que volver a preguntar.
+- **Los valores se pasan mediante cada `?`**, nunca concatenados en el SQL.
+- **`returning`** devuelve la fila guardada, incluido su `id`, sin necesidad de una segunda consulta.
 
 ## El servidor
 
@@ -191,32 +227,72 @@ function main(): int32 {
 }
 ```
 
-- **Cada cosa tiene su código**: 201 cuando se crea, 204 cuando no hay nada que decir, 400 si el cuerpo no es JSON, 401 sin la clave, 404 si no existe esa
-  tarea y 422 si los datos no valen.
-- **Lo que llega no se da por bueno.** `body.title is String t` pregunta si está y si es un texto; un número, o nada, va al 422.
-- **Los errores tienen todos la misma forma**, `{"error": "..."}`, así que quien usa la API los lee de una sola manera.
-- **La clave se compara con `sameBytes`**, que tarda lo mismo sin importar dónde difiera: con `==` se podría adivinar letra por letra.
-- **Una lista vacía** sale a mano como `[]`, porque una `Table` vacía se escribe `{}`.
+- **Cada resultado tiene su código de estado**: 201 cuando se crea una tarea, 204 cuando se elimina, 400 si el cuerpo no es JSON válido, 401 sin la clave, 404 si la tarea no existe y 422 si los datos no son válidos.
+- **Los datos de entrada siempre se validan.** `body.title is String t` comprueba que el campo existe y es un texto; en caso contrario, la respuesta es un 422.
+- **Todos los errores tienen el mismo formato**, `{"error": "..."}`, de modo que los clientes pueden tratarlos en un solo lugar.
+- **La clave se compara con `sameBytes`**, que tarda un tiempo constante. Compararla con `==` permitiría a un atacante deducirla carácter a carácter.
+- **Una lista vacía se envía explícitamente como `[]`**, porque una `Table` vacía se serializa como `{}`.
 
-## A correr
+## Ejecutar la aplicación
+
+**macOS**
 
 ```sh
 API_KEY=secret larimar prisma dev
 ```
 
-Y desde otra terminal:
+**Windows (PowerShell)**
 
-```sh
-curl localhost:8080/api/tasks -H "Authorization: Bearer secret" -d '{"title": "Buy coffee"}'
-curl -X PATCH localhost:8080/api/tasks/1 -H "Authorization: Bearer secret" -d '{"done": true}'
-curl "localhost:8080/api/tasks?done=true"
-curl -X DELETE localhost:8080/api/tasks/1 -H "Authorization: Bearer secret"
+```powershell
+$env:API_KEY = "secret"
+larimar prisma dev
 ```
 
-La tercera responde:
+**Linux (Debian, Ubuntu)**
+
+```sh
+API_KEY=secret larimar prisma dev
+```
+
+Desde otra terminal, crea una tarea, márcala como completada, lista las completadas y elimínala:
+
+**macOS**
+
+```sh
+KEY="Authorization: Bearer secret"
+curl http://localhost:8080/api/tasks -H "$KEY" -d '{"title": "Buy coffee"}'
+curl -X PATCH http://localhost:8080/api/tasks/1 -H "$KEY" -d '{"done": true}'
+curl "http://localhost:8080/api/tasks?done=true"
+curl -X DELETE http://localhost:8080/api/tasks/1 -H "$KEY"
+```
+
+**Windows (PowerShell)**
+
+```powershell
+$api = "http://localhost:8080/api/tasks"
+$key = @{ Authorization = "Bearer secret" }
+Invoke-RestMethod $api -Method Post -Headers $key -Body '{"title": "Buy coffee"}'
+Invoke-RestMethod "$api/1" -Method Patch -Headers $key -Body '{"done": true}'
+Invoke-RestMethod "${api}?done=true"
+Invoke-RestMethod "$api/1" -Method Delete -Headers $key
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+KEY="Authorization: Bearer secret"
+curl http://localhost:8080/api/tasks -H "$KEY" -d '{"title": "Buy coffee"}'
+curl -X PATCH http://localhost:8080/api/tasks/1 -H "$KEY" -d '{"done": true}'
+curl "http://localhost:8080/api/tasks?done=true"
+curl -X DELETE http://localhost:8080/api/tasks/1 -H "$KEY"
+```
+
+La lista de tareas completadas es:
 
 ```js
 [{"id": 1, "title": "Buy coffee", "done": true}]
 ```
 
-El código completo: [`examples/api`](https://github.com/zerh/larimar-prisma/tree/main/examples/api).
+---
+
+Código completo: [`examples/api`](https://github.com/zerh/larimar-prisma/tree/main/examples/api).

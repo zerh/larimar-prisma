@@ -1,17 +1,19 @@
-# A live chat
+# Real-time chat
 
-Rooms where what one writes appears at once in front of the others. It is done with a WebSocket: a connection that stays open.
+Chat rooms in which every message reaches the other participants immediately. They use WebSockets: connections that remain open between the browser and the server.
 
-<picture><source srcset="img/chat-light.webp" media="(prefers-color-scheme: light)"><img src="img/chat-dark.webp" width="640" height="400" alt="A room of the chat"></picture>
+<picture><source srcset="img/chat-light.webp" media="(prefers-color-scheme: light)"><img src="img/chat-dark.webp" width="640" height="400" alt="A chat room with several messages"></picture>
 
-You need [Larimar](https://zerh.github.io/larimar/) and the command `larimar prisma` ([how to install it](../manual.md#the-command-larimar-prisma)). It is also [in Spanish](chat.es.md).
+**Requirements:** [Larimar](https://zerh.github.io/larimar/) and the `larimar prisma` command ([installation](../manual.md#the-command-larimar-prisma)). [Léelo en español](chat.es.md).
 
-## The server
+## Create the project
 
 ```sh
 larimar prisma new chat
 cd chat
 ```
+
+## The server
 
 **`src/main.lar`**
 
@@ -67,10 +69,10 @@ function main(): int32 {
 }
 ```
 
-- **Three moments**: someone comes in (`opened`), writes (`received`) or leaves (`closed`).
-- **`s.join(room)`** puts them in a room and **`s.toRoom(room, text)`** writes to everyone in it.
-- **`s.set` and `s.get`** keep what you know of each one while the connection lasts.
-- **`live`** writes in a room from outside: here, a normal route.
+- **A handler responds to three events**: a user connects (`opened`), sends a message (`received`) or disconnects (`closed`).
+- **`s.join(room)`** adds the user to a room, and **`s.toRoom(room, text)`** sends a message to everyone in it.
+- **`s.set` and `s.get`** store data about each user for as long as the connection lasts.
+- **`live`** sends messages to a room from any other part of the server; in this case, from a regular route.
 
 ## The page
 
@@ -130,19 +132,36 @@ function main(): int32 {
 </html>
 ```
 
-What arrives is put with `textContent`, never with `innerHTML`: a message with HTML is seen as text and runs nothing. And if the
-connection falls, the page tries again, each time a little later.
+Messages are inserted with `textContent`, never with `innerHTML`, so any HTML in them is displayed as text and is not executed. If the connection is lost, the page reconnects, waiting a little longer after each attempt.
 
-## Run it
+## Run the application
 
 ```sh
 larimar prisma dev
 ```
 
-Open `http://localhost:8080/#cafe` in two windows and write. And from a terminal:
+Open `http://localhost:8080/#cafe` in two windows and write in either of them. To send a message from the server:
+
+**macOS**
 
 ```sh
-curl -d "Lunch is ready" localhost:8080/news/cafe
+curl -d "Lunch is ready" http://localhost:8080/news/cafe
 ```
 
-That route lets anybody write: in a real one, ask for a key, as in [the API](api.md). The whole code: [`examples/chat`](https://github.com/zerh/larimar-prisma/tree/main/examples/chat).
+**Windows (PowerShell)**
+
+```powershell
+curl.exe -d "Lunch is ready" http://localhost:8080/news/cafe
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+curl -d "Lunch is ready" http://localhost:8080/news/cafe
+```
+
+That route accepts messages from anyone. In a real application, require a key, as in [the REST API tutorial](api.md).
+
+---
+
+Complete code: [`examples/chat`](https://github.com/zerh/larimar-prisma/tree/main/examples/chat).

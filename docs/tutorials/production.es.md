@@ -1,24 +1,62 @@
-# Ponerla en internet
+# Despliegue en producción
 
-La aplicación con [inicio de sesión](login.es.md), en un servidor Linux con dominio, HTTPS, y alguien que la levante si se cae. Es un solo programa: en el
-servidor no hay que instalar nada de Larimar.
+La aplicación del [tutorial de inicio de sesión](login.es.md) en un servidor Linux, con dominio, HTTPS, reinicio automático y copias de seguridad. Puedes desarrollar en macOS, Windows o Linux; el servidor ejecuta Linux.
 
-<picture><source srcset="img/production-light.webp" media="(prefers-color-scheme: light)"><img src="img/production-dark.webp" width="640" height="400" alt="Caddy delante, después la aplicación y su base de datos"></picture>
+<picture><source srcset="img/production-light.webp" media="(prefers-color-scheme: light)"><img src="img/production-dark.webp" width="640" height="400" alt="Caddy delante de la aplicación, que usa MariaDB"></picture>
 
-Necesitas [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([cómo se instala](../manual.es.md#el-comando-larimar-prisma)). También está [en inglés](production.md).
+**Requisitos:** [Larimar](https://zerh.github.io/larimar/) y el comando `larimar prisma` ([instrucciones de instalación](../manual.es.md#el-comando-larimar-prisma)). [Read it in English](production.md).
 
-## Compilar y copiar
+## Compilar para el servidor
 
-Compila en el mismo sistema que el del servidor, o en uno más viejo (la librería de C del sistema no puede ser más nueva):
+El resultado es un único ejecutable: no es necesario instalar Larimar en el servidor. Debe compilarse para el mismo sistema que el servidor, por lo que en macOS y Windows se compila dentro de un contenedor de Linux, con [Docker](https://www.docker.com/products/docker-desktop/). En Linux, compila en la misma distribución y versión que el servidor.
 
-```sh
-larimar prisma
-larimar build
-scp build/team servidor:/tmp/team
+**`deploy/Dockerfile`**
+
+```dockerfile
+# Builds the application for the server from macOS or Windows: the program it makes is a Linux one.
+# Use the same distribution and version as the server.
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y curl git gcc libmariadb-dev libsodium-dev
+RUN curl -fsSL https://zerh.github.io/larimar/install.sh | sh
+ENV PATH="/root/.larimar/bin:${PATH}"
+RUN git clone --depth 1 https://github.com/zerh/larimar-prisma /opt/larimar-prisma \
+ && larimar run /opt/larimar-prisma/tools/prisma -- install
+WORKDIR /work
 ```
 
-Si la aplicación tiene archivos estáticos, copia también `public/`. En el servidor, el programa va con un usuario propio, y las dos
-librerías de C que usa:
+Ejecuta estos comandos desde la carpeta que contiene tanto `larimar-prisma` como `team`, porque el proyecto hace referencia a Prisma por su ruta relativa:
+
+**macOS**
+
+```sh
+docker build --platform linux/amd64 -t larimar-build team/deploy
+docker run --rm --platform linux/amd64 -v "$PWD:/work" -w /work/team larimar-build \
+  sh -c "larimar prisma && larimar build"
+scp team/build/team server:/tmp/team
+```
+
+**Windows (PowerShell)**
+
+```powershell
+docker build --platform linux/amd64 -t larimar-build team/deploy
+docker run --rm --platform linux/amd64 -v "${PWD}:/work" -w /work/team larimar-build `
+  sh -c "larimar prisma && larimar build"
+scp team/build/team server:/tmp/team
+```
+
+**Linux (Debian, Ubuntu)**
+
+```sh
+cd team
+larimar prisma && larimar build
+scp build/team server:/tmp/team
+```
+
+Para un servidor con procesador ARM, usa `linux/arm64`. Si la aplicación sirve archivos estáticos, copia también la carpeta `public/`.
+
+## Preparar el servidor
+
+A partir de aquí, todos los comandos se ejecutan en el servidor. Instala la base de datos, las librerías que usa la aplicación y el servidor web, y crea un usuario del sistema dedicado:
 
 ```sh
 sudo apt install mariadb-server libmariadb3 libsodium23 caddy
@@ -26,11 +64,11 @@ sudo useradd --system team
 sudo install -D /tmp/team /srv/team/team
 ```
 
-Y la base de datos, con los dos archivos `.sql`: el del [equipo](team.es.md) y el del [inicio de sesión](login.es.md).
+Crea la base de datos con los scripts de los tutoriales anteriores, `team.sql` y `users.sql`.
 
-## Los secretos
+## Guardar los secretos
 
-En un archivo que solo lee el administrador, nunca en el código ni en git:
+Conserva las contraseñas en un archivo que solo pueda leer el administrador, nunca en el código fuente ni en el repositorio:
 
 ```sh
 sudo install -m 600 /dev/null /etc/team.env
@@ -38,7 +76,7 @@ echo "PRISMA_SECRET=$(openssl rand -hex 32)" | sudo tee -a /etc/team.env > /dev/
 sudo nano /etc/team.env          # añade la línea DB_PASSWORD=...
 ```
 
-## El servicio
+## Ejecutarla como servicio
 
 **`/etc/systemd/system/team.service`**
 
@@ -65,18 +103,14 @@ WantedBy=multi-user.target
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl enable --now team
-journalctl -u team -f            # lo que escribe el programa
+journalctl -u team -f            # muestra el registro de la aplicación
 ```
 
-systemd la arranca con la máquina y otra vez si se cae (`Restart=always`), y el resto cierra lo que no necesita: el programa no puede
-escribir en el disco ni ver las carpetas de los usuarios.
+systemd inicia la aplicación con el servidor y la reinicia si falla (`Restart=always`). Las demás opciones reducen sus privilegios: no puede escribir en el disco ni acceder a las carpetas personales de otros usuarios. Al reiniciar el servicio, `Os.catchTermination()` en `main` permite que terminen primero las peticiones en curso.
 
-Al reiniciar, `Os.catchTermination()`, en `main`, deja terminar primero las peticiones que se están respondiendo.
+## Habilitar HTTPS
 
-## HTTPS
-
-Prisma escucha solo dentro de la máquina (`127.0.0.1`), y [Caddy](https://caddyserver.com) delante consigue el certificado y lo renueva solo.
-Apunta el dominio al servidor, abre los puertos 80 y 443, y escribe:
+Prisma solo acepta conexiones desde el propio servidor (`127.0.0.1`). [Caddy](https://caddyserver.com) recibe el tráfico público, y obtiene y renueva el certificado automáticamente. Apunta el dominio al servidor, abre los puertos 80 y 443, y configúralo:
 
 **`/etc/caddy/Caddyfile`**
 
@@ -93,20 +127,25 @@ team.example.com {
 sudo systemctl reload caddy
 ```
 
-La línea de `Set-Cookie` marca las cookies como `Secure`, para que nunca viajen sin HTTPS: Prisma, detrás de un proxy, no sabe que lo hay.
-Los WebSockets pasan tal cual.
+La línea `Set-Cookie` marca las cookies como `Secure`, para que el navegador solo las envíe por HTTPS. Los WebSockets no requieren configuración adicional.
 
-## Una versión nueva
+## Publicar una versión nueva
+
+Compila de nuevo, copia el ejecutable y reinicia el servicio:
 
 ```sh
-scp build/team servidor:/tmp/team
-ssh -t servidor "sudo install /tmp/team /srv/team/team && sudo systemctl restart team"
+scp team/build/team server:/tmp/team
+ssh -t server "sudo install /tmp/team /srv/team/team && sudo systemctl restart team"
 ```
 
-Arranca en milisegundos. Y lo más importante, una copia de los datos cada día, guardada en otra máquina:
+## Copias de seguridad de la base de datos
+
+Programa una copia diaria y guárdala en otra máquina:
 
 ```sh
 sudo mariadb-dump --single-transaction team | gzip > team-$(date +%F).sql.gz
 ```
 
-Los archivos de este tutorial: [`examples/login/deploy`](https://github.com/zerh/larimar-prisma/tree/main/examples/login/deploy).
+---
+
+Código completo: [`examples/login/deploy`](https://github.com/zerh/larimar-prisma/tree/main/examples/login/deploy).
