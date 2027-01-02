@@ -4,7 +4,7 @@ Prisma es un framework web pequeño para [Larimar](https://zerh.github.io/larima
 rutas con lambdas o con clases, plantillas que revisa el compilador, formularios, sesiones y archivos
 estáticos. Corre sobre `TcpServer` de `std.net`, con HTTP/1.1, keep-alive y TLS opcional.
 
-Este manual también está [en inglés](manual.md). Para aprender haciendo algo, los [tutoriales](tutorials.es.md).
+Este manual también está [en inglés](manual.md). Para aprender haciendo algo, los [tutoriales](https://zerh.github.io/larimar-prisma/tutorials.html).
 
 ## 1. Empezar
 
@@ -656,8 +656,7 @@ necesita [htmx](https://htmx.org) para cambiar una parte sin cargar la página e
 </ul>
 ```
 
-Cada uno tiene su clase, con su nombre en mayúscula, y solo los parámetros que usa: aquí, `products` pero no `query`. (Una palabra de su HTML también cuenta: con un parámetro llamado `p`, un `<p>` en el
-fragmento hace que lo pida. Con nombres más largos no pasa.)
+Cada uno tiene su clase, con su nombre en mayúscula, y solo los parámetros que usa: aquí, `products` pero no `query`.
 
 ```larimar
 ctx.render(Products.Rows { products: found });
@@ -1024,7 +1023,7 @@ Lo que es de la aplicación:
 
 ### Todavía no
 
-Una base de datos propia (mientras tanto, el [tutorial 2](tutorials.es.md#2-una-aplicación-con-mysql-o-mariadb) usa MySQL, MariaDB o SQLite), `Last-Modified`/`ETag` y
+Una base de datos propia (mientras tanto, [un tutorial](tutorials/team.es.md) usa MySQL, MariaDB o SQLite), `Last-Modified`/`ETag` y
 304 para los archivos estáticos, el encabezado `Date`, un log de acceso, CORS, envío de archivos grandes
 por partes, SSE, HTTP/2.
 

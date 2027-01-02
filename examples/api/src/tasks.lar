@@ -1,0 +1,40 @@
+// tasks: what the API keeps, in a SQLite file. Each function opens its connection, which closes when it ends.
+import database { open, DatabaseError };
+
+let FILE: String = "tasks.db";
+
+public function prepare(): void throws DatabaseError {
+    open(FILE).query("create table if not exists tasks (id integer primary key, title text not null, done int not null default 0)", []);
+}
+
+/** All of them, or only the ones that are done (or not). */
+public function all(done: String?): Table throws DatabaseError {
+    let list: Table = {};
+    for (row in open(FILE).query("select id, title, done from tasks where ? = '' or done = ? order by id", [done ?? "", done ?? ""])) {
+        list.push(taskOf(row));
+    }
+    return list;
+}
+
+/** The new task, as it was kept. */
+public function add(title: String): Table throws DatabaseError {
+    let rows: String?[*][*] = open(FILE).query("insert into tasks (title) values (?) returning id, title, done", [title]);
+    return taskOf(rows[0]);
+}
+
+/** Marks it as done or not; null when there is no such task. */
+public function mark(id: String, done: bool): Table? throws DatabaseError {
+    let rows: String?[*][*] = open(FILE).query("update tasks set done = ? where id = ? returning id, title, done", [done ? "1" : "0", id]);
+    if (rows.length == 0) { return null; }
+    return taskOf(rows[0]);
+}
+
+/** Whether there was one to remove. */
+public function remove(id: String): bool throws DatabaseError {
+    return open(FILE).query("delete from tasks where id = ? returning id", [id]).length > 0;
+}
+
+/** A row of the table, as the JSON that goes out. */
+function taskOf(row: String?[]): Table {
+    return { id: row[0]!.toInt() ?? 0, title: row[1]!.clone(), done: row[2]! == "1" };
+}

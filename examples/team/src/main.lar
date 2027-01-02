@@ -1,4 +1,4 @@
-// A team kept in MySQL or MariaDB: a list, and a form that adds to it. It is the tutorial 2.
+// A team kept in MySQL or MariaDB: a list, and a form that adds to it. Its tutorial: docs/tutorials/team.md
 //
 //   Debian and Ubuntu: apt install libmariadb-dev
 //   sudo mariadb < team.sql

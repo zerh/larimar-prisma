@@ -1,0 +1,66 @@
+// database: SQLite from Larimar. Each thread opens its own Database; it closes when its memory is freed.
+// The text of a column is SQLite's, which uses that memory again for the next row: it is kept with clone().
+
+native interface Sqlite "<sqlite3.h>" {
+    type sqlite3 released by sqlite3_close;
+    type sqlite3_stmt released by sqlite3_finalize;
+    function sqlite3_close(db: sqlite3): int32;
+    function sqlite3_finalize(query: sqlite3_stmt): int32;
+    function sqlite3_step(query: sqlite3_stmt): int32;
+    function sqlite3_column_count(query: sqlite3_stmt): int32;
+    function sqlite3_errmsg(db: sqlite3): String;
+    const SQLITE_ROW: int32;
+    const SQLITE_DONE: int32;
+
+    function open(path: String): sqlite3? {
+        sqlite3* db = NULL;
+        if (sqlite3_open(path, &db) == SQLITE_OK) {
+            sqlite3_busy_timeout(db, 5000);
+            return db;
+        }
+        sqlite3_close(db);
+        return NULL;
+    }
+    function prepare(db: sqlite3, sql: String): sqlite3_stmt? {
+        sqlite3_stmt* query = NULL;
+        sqlite3_prepare_v2(db, sql, -1, &query, NULL);
+        return query;
+    }
+    function bind(query: sqlite3_stmt, place: int32, value: String): int32 {
+        return sqlite3_bind_text(query, place, value, -1, SQLITE_TRANSIENT);
+    }
+    function column(query: sqlite3_stmt, i: int32): String? {
+        return (const char*)sqlite3_column_text(query, i);
+    }
+}
+
+public enum DatabaseError { CannotOpen, BadQuery(why: String) }
+
+public class Database {
+    let _db: sqlite3;
+
+    /** Runs one statement; each ? is a value, in order. Gives the rows, with their columns as texts. */
+    function query(sql: String, values: String[]): String?[*][*] throws DatabaseError {
+        let query: sqlite3_stmt? = Sqlite.prepare(self._db, sql);
+        if (query == null) { throw DatabaseError.BadQuery { why: Sqlite.sqlite3_errmsg(self._db).clone() }; }
+        for (i in 0..values.length) { Sqlite.bind(query!, i + 1, values[i]); }
+        let rows: String?[*][*] = [];
+        let step: int32 = Sqlite.sqlite3_step(query!);
+        while (step == Sqlite.SQLITE_ROW) {
+            rows.push([]);
+            for (i in 0..Sqlite.sqlite3_column_count(query!)) {
+                let text: String? = Sqlite.column(query!, i);
+                rows.last.push(text == null ? null : text!.clone());
+            }
+            step = Sqlite.sqlite3_step(query!);
+        }
+        if (step != Sqlite.SQLITE_DONE) { throw DatabaseError.BadQuery { why: Sqlite.sqlite3_errmsg(self._db).clone() }; }
+        return rows;
+    }
+}
+
+public function open(path: String): Database throws DatabaseError {
+    let db: sqlite3? = Sqlite.open(path);
+    if (db == null) { throw DatabaseError.CannotOpen; }
+    return Database { _db: db! };
+}

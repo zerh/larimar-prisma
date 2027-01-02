@@ -526,9 +526,9 @@ function collectIncludes(node: Node, into: String[*]): void {
     }
 }
 
-/** Whether the expressions and tags of node use the name (as a whole word). */
+/** Whether the expressions and tags of node use the name (as a whole word); the HTML around them does not count. */
 function uses(node: Node, name: String): bool {
-    if (hasWord(node.text, name) || hasWord(node.args, name)) { return true; }
+    if (node.kind != "text" && (hasWord(node.text, name) || hasWord(node.args, name))) { return true; }
     for (child in node.children) {
         if (uses(child, name)) { return true; }
     }

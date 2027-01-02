@@ -4,7 +4,7 @@ Prisma is a small web framework for [Larimar](https://zerh.github.io/larimar/), 
 routes with lambdas or with classes, templates that the compiler checks, forms, sessions and static files.
 It runs on `TcpServer` of `std.net`, with HTTP/1.1, keep-alive and optional TLS.
 
-This manual is also [in Spanish](manual.es.md). To learn by making something, the [tutorials](tutorials.md).
+This manual is also [in Spanish](manual.es.md). To learn by making something, the [tutorials](https://zerh.github.io/larimar-prisma/tutorials.html).
 
 ## 1. Getting started
 
@@ -656,8 +656,7 @@ A fragment is a piece of a page with a name. It goes in the page as if it were n
 </ul>
 ```
 
-Each one has its class, with its name in capitals, and only the parameters it uses: here, `products` but not `query`. (A word of its HTML counts too: with a parameter called `p`, a `<p>` in the
-fragment makes it ask for it. Longer names avoid it.)
+Each one has its class, with its name in capitals, and only the parameters it uses: here, `products` but not `query`.
 
 ```larimar
 ctx.render(Products.Rows { products: found });
@@ -1019,7 +1018,7 @@ What is the application's:
 
 ### Not yet
 
-A database of its own (meanwhile, [tutorial 2](tutorials.md#2-an-application-with-mysql-or-mariadb) uses MySQL, MariaDB or SQLite), `Last-Modified`/`ETag` and 304
+A database of its own (meanwhile, [a tutorial](tutorials/team.md) uses MySQL, MariaDB or SQLite), `Last-Modified`/`ETag` and 304
 for static files, the `Date` header, an access log, CORS, sending big files by parts, SSE, HTTP/2.
 
 ## 15. Measurements

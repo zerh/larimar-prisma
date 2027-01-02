@@ -1,6 +1,6 @@
 # Larimar Prisma
 
-**Site and manual:** https://zerh.github.io/larimar-prisma/ ([manual](https://zerh.github.io/larimar-prisma/manual.html), [tutorials](https://zerh.github.io/larimar-prisma/manual.html?doc=tutorials))
+**Site and manual:** https://zerh.github.io/larimar-prisma/ ([manual](https://zerh.github.io/larimar-prisma/manual.html), [tutorials](https://zerh.github.io/larimar-prisma/tutorials.html))
 
 A small web framework for [Larimar](https://github.com/zerh/larimar) (2.5.0 or later), in the style of Javalin: routes with
 lambdas, or classes that implement `Controller`. It runs on `TcpServer` (`std.net`), with HTTP/1.1,

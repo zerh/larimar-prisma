@@ -1,4 +1,4 @@
-// The team of examples/team, only for who has an account: sign up, log in and log out. It is the tutorial 3.
+// The team of examples/team, only for who has an account: sign up, log in and log out. Its tutorial: docs/tutorials/login.md
 //
 //   Debian and Ubuntu: apt install libmariadb-dev libsodium-dev
 //   sudo mariadb < ../team/team.sql         (if you did not do it in examples/team)

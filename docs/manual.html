@@ -475,6 +475,16 @@
       .manual-body { padding: 3.5rem 1rem 5rem; }
       .manual-body .anchor { display: none; }
     }
+    .manual-body .back { margin: 0 0 1.25rem; font-size: 0.9rem; }
+    .manual-body .back a { color: var(--text-muted); }
+    .manual-body .back a:hover { color: var(--text-main); text-decoration: none; }
+    .manual-body picture img { display: block; width: 100%; max-width: 40rem; height: auto; margin: 1.75rem 0; border: 1px solid var(--border-color); border-radius: 0.75rem; }
+    .steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 4rem; }
+    .manual-body .step-to { border: 1px solid var(--border-color); border-radius: 0.75rem; padding: 0.9rem 1.1rem; color: var(--text-main); font-weight: 600; line-height: 1.4; }
+    .manual-body .step-to:hover { border-color: var(--larimar); text-decoration: none; }
+    .step-to span { display: block; margin-bottom: 0.2rem; color: var(--text-muted); font-size: 0.8rem; font-weight: 400; }
+    .step-to:last-child { text-align: right; }
+    @media (max-width: 620px) { .steps { grid-template-columns: minmax(0, 1fr); } .steps > span { display: none; } }
     /* the day: the manual follows the system, like the page */
     :root { color-scheme: dark; }
     @media (prefers-color-scheme: light) {
@@ -509,7 +519,7 @@
       <nav class="nav-links">
         <a href="index.html#start" data-t="features">Start</a>
         <a href="manual.html" data-t="manual">Manual</a>
-        <a href="manual.html?doc=tutorials" data-t="tutorials">Tutorials</a>
+        <a href="tutorials.html" data-t="tutorials">Tutorials</a>
         <a href="https://github.com/zerh/larimar-prisma" target="_blank" rel="noopener">GitHub</a>
         <a href="https://zerh.github.io/larimar/" data-t="memory">Larimar</a>
       </nav>
@@ -543,15 +553,23 @@
     // page (ES / EN, remembered in 'larimar-lang'), then the browser's, then English.
     (function () {
       var REPO = 'https://raw.githubusercontent.com/zerh/larimar-prisma/main/docs/';
-      // manual.html shows the manual; manual.html?doc=tutorials, the tutorials
-      var DOC = new URLSearchParams(location.search).get('doc') === 'tutorials' ? 'tutorials' : 'manual';
-      var FILES = { en: DOC + '.md', es: DOC + '.es.md' };
+      // manual.html shows the manual; manual.html?doc=team, a tutorial (tutorials.html has them all)
+      var TUTORIALS = ['search', 'team', 'login', 'chat', 'api', 'production'];
+      var NAMES = {
+        en: { search: 'A search that answers while you type', team: 'An application with MySQL or MariaDB', login: 'Sign up and log in', chat: 'A live chat', api: 'A JSON API', production: 'Putting it on the internet' },
+        es: { search: 'Un buscador que responde mientras escribes', team: 'Una aplicación con MySQL o MariaDB', login: 'Registro e inicio de sesión', chat: 'Un chat en vivo', api: 'Una API JSON', production: 'Ponerla en internet' }
+      };
+      var DOC = new URLSearchParams(location.search).get('doc');
+      if (DOC === 'tutorials') { location.replace('tutorials.html'); return; }
+      if (TUTORIALS.indexOf(DOC) < 0) { DOC = 'manual'; }
+      var TUTORIAL = DOC !== 'manual';
+      var FILES = { en: (TUTORIAL ? 'tutorials/' : '') + DOC + '.md', es: (TUTORIAL ? 'tutorials/' : '') + DOC + '.es.md' };
       var KEY = 'larimar-lang';
       var WORDS = {
-        en: { features: 'Start', manual: 'Manual', tutorials: 'Tutorials', titles: { manual: 'Prisma Manual', tutorials: 'Prisma Tutorials' }, memory: 'Larimar', concurrency: '', tools: '', install: 'Install',
+        en: { features: 'Start', manual: 'Manual', tutorials: 'Tutorials', title: 'Prisma Manual', all: 'All tutorials', before: 'Previous', next: 'Next', memory: 'Larimar', concurrency: '', tools: '', install: 'Install',
               contents: 'Contents', search: 'Search', loading: 'Loading…',
               failed: 'This page could not be loaded. Read it on GitHub: ', copy: 'Copy', nothing: 'Nothing found' },
-        es: { features: 'Empezar', manual: 'Manual', tutorials: 'Tutoriales', titles: { manual: 'Manual de Prisma', tutorials: 'Tutoriales de Prisma' }, memory: 'Larimar', concurrency: '', tools: '', install: 'Instalar',
+        es: { features: 'Empezar', manual: 'Manual', tutorials: 'Tutoriales', title: 'Manual de Prisma', all: 'Todos los tutoriales', before: 'Anterior', next: 'Siguiente', memory: 'Larimar', concurrency: '', tools: '', install: 'Instalar',
               contents: 'Contenido', search: 'Buscar', loading: 'Cargando…',
               failed: 'No se pudo cargar esta página. Léela en GitHub: ', copy: 'Copiar', nothing: 'No se encontró nada' }
       };
@@ -579,7 +597,7 @@
       function words() {
         var w = WORDS[lang];
         document.documentElement.lang = lang;
-        document.title = w.titles[DOC];
+        document.title = TUTORIAL ? NAMES[lang][DOC] + ' · Prisma' : w.title;
         document.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = w[el.getAttribute('data-t')]; });
         document.querySelectorAll('[data-t-placeholder]').forEach(function (el) { el.placeholder = w[el.getAttribute('data-t-placeholder')]; });
         var toggle = document.querySelector('.lang-toggle');
@@ -681,8 +699,10 @@
           },
           link: function (href, title, text) {
             var url = href || '';
-            var other = url.match(/^(?:\.\/)?(manual|tutorials)(\.es)?\.md(#.*)?$/);       // shown by this page
-            if (other) { return '<a href="manual.html?' + (other[1] === 'tutorials' ? 'doc=tutorials&amp;' : '') + 'lang=' + (other[2] ? 'es' : 'en') + (other[3] || '') + '">' + text + '</a>'; }
+            var other = url.match(/^(?:\.\.?\/)*(?:tutorials\/)?(\w+)(\.es)?\.md(#.*)?$/);       // shown by this page
+            if (other && (other[1] === 'manual' || TUTORIALS.indexOf(other[1]) >= 0)) {
+              return '<a href="manual.html?' + (other[1] !== 'manual' ? 'doc=' + other[1] + '&amp;' : '') + 'lang=' + (other[2] ? 'es' : 'en') + (other[3] || '') + '">' + text + '</a>';
+            }
             if (!/^(https?:|mailto:|#)/.test(url)) { url = 'https://github.com/zerh/larimar-prisma/blob/main/docs/' + url.replace(/^\.\//, ''); }   // relative to docs/
             var outside = /^https?:/.test(url) ? ' target="_blank" rel="noopener"' : '';
             return '<a href="' + url + '"' + (title ? ' title="' + title + '"' : '') + outside + '>' + text + '</a>';
@@ -782,13 +802,27 @@
         });
       }
 
+      // a tutorial has a way back to all of them, and the one before and the next at its end
+      function around() {
+        var w = WORDS[lang], at = TUTORIALS.indexOf(DOC);
+        function link(name, label) {
+          return '<a class="step-to" href="manual.html?doc=' + name + '"><span>' + label + '</span>' + NAMES[lang][name] + '</a>';
+        }
+        article.insertAdjacentHTML('afterbegin', '<p class="back"><a href="tutorials.html">← ' + w.all + '</a></p>');
+        article.insertAdjacentHTML('beforeend', '<nav class="steps" aria-label="' + w.tutorials + '">' +
+          (at > 0 ? link(TUTORIALS[at - 1], '← ' + w.before) : '<span></span>') +
+          (at < TUTORIALS.length - 1 ? link(TUTORIALS[at + 1], w.next + ' →') : '') + '</nav>');
+      }
+
       function load() {
         words();
         var file = FILES[lang];
         article.innerHTML = SKELETON;           // the shape of the page while the manual arrives
         fetchFirst(sources(file)).then(function (md) {
           used = {};
+          if (TUTORIAL) { md = md.replace(/(src|srcset)="img\//g, '$1="tutorials/img/'); }      // they live in docs/tutorials
           article.innerHTML = marked.parse(md);
+          if (TUTORIAL) { around(); }
           // the list of chapters at the top of the file: the column on the left already is that
           var first = article.querySelector('h2');
           if (first && /^(contents|índice|indice|contenido)$/i.test(first.textContent.replace(/^#/, '').trim())) {
@@ -826,7 +860,7 @@
       document.querySelector('.lang-toggle').addEventListener('click', function () {
         lang = lang === 'es' ? 'en' : 'es';
         try { localStorage.setItem(KEY, lang); } catch (e) { }
-        history.replaceState(null, '', location.pathname + (DOC === 'tutorials' ? '?doc=tutorials' : ''));
+        history.replaceState(null, '', location.pathname + (TUTORIAL ? '?doc=' + DOC : ''));
         load();
       });
       document.querySelector('.toc-toggle').addEventListener('click', function (e) {
