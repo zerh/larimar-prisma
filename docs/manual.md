@@ -318,7 +318,7 @@ r.post("/photos", (ctx: Context) -> {
 
 An `Upload` has `field`, `filename` (without folders: `../../x.pdf` gives `x.pdf`), `contentType` and
 `data` (the bytes). Never use the `filename` as a path as it is: choose the name of the file you save. A form
-has at most 1000 parts, and all of it fits in `maxBody`.
+has at most 1000 parts, and all of it fits in `maxBody`. [A tutorial](tutorials/gallery.md) builds a photo gallery.
 
 ### Cookies
 
@@ -440,35 +440,35 @@ public class Product {
 {@String query}
 {! the page of the products: its search changes only the rows !}
 {#include layouts/base}
-{#title}{products.length} products{/title}
+  {#title}{products.length} products{/title}
 
-<h1>Products</h1>
-<input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
+  <h1>Products</h1>
+  <input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
 
-<ul id="rows">
-  {#fragment id=rows}
-  {#for i, p in products}
-  <li class="{p.soldOut() ? "gone" : "here"}">
-    {i + 1}. {p.name}, {p.price} USD
-    {#if p.soldOut()}
-    <em>sold out</em>
-    {#else if p.stock < 3}
-    <em>only {p.stock} left</em>
-    {/if}
-    {#if p.note != null}
-    <small>{p.note!}</small>
-    {/if}
-  </li>
-  {/for}
-  {#if products.length == 0}
-  <li>Nothing found</li>
-  {/if}
+  <ul id="rows">
+    {#fragment id=rows}
+      {#for i, p in products}
+        <li class="{p.soldOut() ? "gone" : "here"}">
+          {i + 1}. {p.name}, {p.price} USD
+          {#if p.soldOut()}
+            <em>sold out</em>
+          {#else if p.stock < 3}
+            <em>only {p.stock} left</em>
+          {/if}
+          {#if p.note != null}
+            <small>{p.note!}</small>
+          {/if}
+        </li>
+      {/for}
+      {#if products.length == 0}
+        <li>Nothing found</li>
+      {/if}
+    {/fragment}
+  </ul>
+
+  {#fragment id=counter}
+    <p id="counter" hx-swap-oob="true">{products.length} found</p>
   {/fragment}
-</ul>
-
-{#fragment id=counter}
-<p id="counter" hx-swap-oob="true">{products.length} found</p>
-{/fragment}
 {/include}
 ```
 
@@ -524,7 +524,7 @@ A `String?` cannot be written as it is: the compiler asks what to do when there 
 {p.note ?? "no notes"}
 
 {#if p.note != null}
-<small>{p.note!}</small>
+  <small>{p.note!}</small>
 {/if}
 ```
 
@@ -550,11 +550,11 @@ form.
 
 ```html
 {#if p.soldOut()}
-<em>sold out</em>
+  <em>sold out</em>
 {#else if p.stock < 3}
-<em>only {p.stock} left</em>
+  <em>only {p.stock} left</em>
 {#else}
-<em>{p.stock} left</em>
+  <em>{p.stock} left</em>
 {/if}
 ```
 
@@ -581,15 +581,15 @@ What all the pages share is written once. The layout says **where** each thing g
 ```html
 <!doctype html>
 <html lang="en">
-<head>
-  <title>{#insert title}My shop{/insert}</title>
-  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
-  {#insert head /}
-</head>
-<body>
-  {#include parts/menu /}
-  {#insert /}
-</body>
+  <head>
+    <title>{#insert title}My shop{/insert}</title>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+    {#insert head /}
+  </head>
+  <body>
+    {#include parts/menu /}
+    {#insert /}
+  </body>
 </html>
 ```
 
@@ -597,8 +597,8 @@ And the page says **what** goes there, inside `{#include layouts/base}`:
 
 ```html
 {#include layouts/base}
-{#title}{products.length} products{/title}
-<h1>Products</h1>
+  {#title}{products.length} products{/title}
+  <h1>Products</h1>
 {/include}
 ```
 
@@ -651,7 +651,7 @@ A fragment is a named part of a page. It goes in the page as if it were not ther
 ```html
 <ul id="rows">
   {#fragment id=rows}
-  {#for p in products}<li>{p.name}</li>{/for}
+    {#for p in products}<li>{p.name}</li>{/for}
   {/fragment}
 </ul>
 ```
@@ -724,7 +724,7 @@ It is good to have seen it once, because the errors of the compiler speak of it.
 ```html
 {@models.Product p}
 {#if p.stock > 0}
-<b>{p.name}</b>
+  <b>{p.name}</b>
 {/if}
 ```
 

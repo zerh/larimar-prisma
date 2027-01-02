@@ -1,20 +1,20 @@
 {@models.Person[] people}
 {#include base}
-{#title}People{/title}
-<input name="q" placeholder="Search people" aria-label="Search people"
-       hx-get="/people/search" hx-trigger="input"
-       hx-target="#people"
-       class="w-full rounded-lg p-3
-              bg-slate-100 dark:bg-slate-800">
+  {#title}People{/title}
+  <input name="q" placeholder="Search people" aria-label="Search people"
+         hx-get="/people/search" hx-trigger="input"
+         hx-target="#people"
+         class="w-full rounded-lg p-3
+                bg-slate-100 dark:bg-slate-800">
 
-<ul id="people" class="divide-y divide-slate-500/20">
-  {#fragment id=results}
-  {#for p in people}
-  <li class="flex justify-between py-3">
-    <b class="font-medium">{p.name}</b>
-    <span class="text-slate-500">{p.role}</span>
-  </li>
-  {/for}
-  {/fragment}
-</ul>
+  <ul id="people" class="divide-y divide-slate-500/20">
+    {#fragment id=results}
+      {#for p in people}
+        <li class="flex justify-between py-3">
+          <b class="font-medium">{p.name}</b>
+          <span class="text-slate-500">{p.role}</span>
+        </li>
+      {/for}
+    {/fragment}
+  </ul>
 {/include}

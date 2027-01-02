@@ -94,6 +94,15 @@
     .card .tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: auto; padding-top: 1rem; }
     .tags span { border: 1px solid var(--line); border-radius: 999px; padding: 0.1rem 0.6rem; font-size: 0.78rem; }
     .card .after { margin-top: 0.75rem; font-size: 0.85rem; color: var(--accent); }
+    /* the last one, where all of them lead, closes the grid across its whole width */
+    @media (min-width: 621px) {
+      .card:last-child:nth-child(odd) { grid-column: 1 / -1; flex-direction: row; }
+      .card:last-child:nth-child(odd) picture { flex: 0 0 42%; border-right: 1px solid var(--line); }
+      .card:last-child:nth-child(odd) img { border-bottom: 0; }
+      .card:last-child:nth-child(odd) .card-text { justify-content: center; padding: 1.5rem 2rem; }
+      .card:last-child:nth-child(odd) .tags { margin-top: 0; }
+      .card:last-child:nth-child(odd) h2 { font-size: 1.35rem; }
+    }
     @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
 
     footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: 0.875rem; }
@@ -134,6 +143,14 @@
             <h2><a href="manual.html?doc=search" data-t="search-t">Live search</a></h2>
             <p data-t="search-d">A list that is filtered with every keystroke, without writing JavaScript.</p>
             <p class="tags"><span>htmx</span><span data-t="search-x">templates</span></p>
+          </div>
+        </li>
+        <li class="card">
+          <picture><source srcset="tutorials/img/gallery-light.webp" media="(prefers-color-scheme: light)"><img src="tutorials/img/gallery-dark.webp" width="640" height="400" alt="" loading="lazy"></picture>
+          <div class="card-text">
+            <h2><a href="manual.html?doc=gallery" data-t="gallery-t">A photo gallery</a></h2>
+            <p data-t="gallery-d">Upload images safely, with a preview, and manage them in a grid.</p>
+            <p class="tags"><span data-t="gallery-x">file uploads</span></p>
           </div>
         </li>
         <li class="card">
@@ -201,6 +218,7 @@
         manual: 'Manual', tutorials: 'Tutoriales', h: 'Tutoriales',
         lead: 'Aplicaciones completas construidas paso a paso en macOS, Windows o Linux. Requieren Larimar y <a href="manual.html?lang=es#el-comando-larimar-prisma">el comando larimar prisma</a>.',
         'search-t': 'Un buscador en tiempo real', 'search-d': 'Una lista que se filtra con cada pulsación, sin escribir JavaScript.', 'search-x': 'plantillas',
+        'gallery-t': 'Una galería de fotos', 'gallery-d': 'Subir imágenes de forma segura, con vista previa, y gestionarlas en una cuadrícula.', 'gallery-x': 'subida de archivos',
         'team-t': 'Una aplicación con MySQL o MariaDB', 'team-d': 'Un equipo guardado en una base de datos y un formulario para añadir miembros.', 'team-x': 'formularios',
         'login-t': 'Registro e inicio de sesión', 'login-d': 'Cuentas de usuario con contraseñas seguras y páginas restringidas a usuarios registrados.', 'login-x': 'sesiones', 'login-a': 'Requiere el tutorial de MySQL',
         'chat-t': 'Un chat en tiempo real', 'chat-d': 'Salas de chat en las que cada mensaje llega de inmediato.', 'chat-x': 'salas',

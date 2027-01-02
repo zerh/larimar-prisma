@@ -561,10 +561,10 @@
     (function () {
       var REPO = 'https://raw.githubusercontent.com/zerh/larimar-prisma/main/docs/';
       // manual.html shows the manual; manual.html?doc=team, a tutorial (tutorials.html has them all)
-      var TUTORIALS = ['search', 'team', 'login', 'chat', 'api', 'production'];
+      var TUTORIALS = ['search', 'gallery', 'team', 'login', 'chat', 'api', 'production'];
       var NAMES = {
-        en: { search: 'Live search', team: 'An application with MySQL or MariaDB', login: 'Sign-up and login', chat: 'Real-time chat', api: 'A REST API with JSON', production: 'Deploying to production' },
-        es: { search: 'Un buscador en tiempo real', team: 'Una aplicación con MySQL o MariaDB', login: 'Registro e inicio de sesión', chat: 'Un chat en tiempo real', api: 'Una API REST con JSON', production: 'Despliegue en producción' }
+        en: { search: 'Live search', gallery: 'A photo gallery', team: 'An application with MySQL or MariaDB', login: 'Sign-up and login', chat: 'Real-time chat', api: 'A REST API with JSON', production: 'Deploying to production' },
+        es: { search: 'Un buscador en tiempo real', gallery: 'Una galería de fotos', team: 'Una aplicación con MySQL o MariaDB', login: 'Registro e inicio de sesión', chat: 'Un chat en tiempo real', api: 'Una API REST con JSON', production: 'Despliegue en producción' }
       };
       var DOC = new URLSearchParams(location.search).get('doc');
       if (DOC === 'tutorials') { location.replace('tutorials.html'); return; }

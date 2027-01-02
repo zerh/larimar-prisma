@@ -115,14 +115,14 @@ function newProject(name: String, library: String): int32 {
     let base: String = """
         <!doctype html>
         <html lang="es">
-        <head>
-          <meta charset="utf-8">
-          <title>{#insert title}${name}{/insert}</title>
-          <link rel="stylesheet" href="/assets/style.css">
-        </head>
-        <body>
-          {#insert /}
-        </body>
+          <head>
+            <meta charset="utf-8">
+            <title>{#insert title}${name}{/insert}</title>
+            <link rel="stylesheet" href="/assets/style.css">
+          </head>
+          <body>
+            {#insert /}
+          </body>
         </html>
         """;
     let index: String = """

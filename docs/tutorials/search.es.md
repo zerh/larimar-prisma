@@ -51,19 +51,19 @@ public function team(): Person[*] {
 ```html
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{#insert title}Search{/insert}</title>
-  {! from a CDN to try it; in production, serve your own copies with staticFiles !}
-  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js"></script>
-</head>
-<body class="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-  <main class="mx-auto max-w-md p-8">
-    {#insert /}
-  </main>
-</body>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{#insert title}Search{/insert}</title>
+    {! from a CDN to try it; in production, serve your own copies with staticFiles !}
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js"></script>
+  </head>
+  <body class="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+    <main class="mx-auto max-w-md p-8">
+      {#insert /}
+    </main>
+  </body>
 </html>
 ```
 
@@ -72,23 +72,23 @@ public function team(): Person[*] {
 ```html
 {@models.Person[] people}
 {#include base}
-{#title}People{/title}
-<input name="q" placeholder="Search people" aria-label="Search people"
-       hx-get="/people/search" hx-trigger="input"
-       hx-target="#people"
-       class="w-full rounded-lg p-3
-              bg-slate-100 dark:bg-slate-800">
+  {#title}People{/title}
+  <input name="q" placeholder="Search people" aria-label="Search people"
+         hx-get="/people/search" hx-trigger="input"
+         hx-target="#people"
+         class="w-full rounded-lg p-3
+                bg-slate-100 dark:bg-slate-800">
 
-<ul id="people" class="divide-y divide-slate-500/20">
-  {#fragment id=results}
-  {#for p in people}
-  <li class="flex justify-between py-3">
-    <b class="font-medium">{p.name}</b>
-    <span class="text-slate-500">{p.role}</span>
-  </li>
-  {/for}
-  {/fragment}
-</ul>
+  <ul id="people" class="divide-y divide-slate-500/20">
+    {#fragment id=results}
+      {#for p in people}
+        <li class="flex justify-between py-3">
+          <b class="font-medium">{p.name}</b>
+          <span class="text-slate-500">{p.role}</span>
+        </li>
+      {/for}
+    {/fragment}
+  </ul>
 {/include}
 ```
 

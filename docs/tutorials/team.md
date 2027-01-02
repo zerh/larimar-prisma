@@ -196,29 +196,29 @@ The list and the form:
 {@String token}
 {@String problem}
 {#include base}
-{#title}Team{/title}
-<h1 class="text-2xl font-bold">Team</h1>
+  {#title}Team{/title}
+  <h1 class="text-2xl font-bold">Team</h1>
 
-<ul class="my-4 divide-y divide-slate-500/20">
-  {#for p in people}
-  <li class="flex justify-between py-3">
-    <b class="font-medium">{p.name}</b>
-    <span class="text-slate-500">{p.role}</span>
-  </li>
-  {/for}
-</ul>
+  <ul class="my-4 divide-y divide-slate-500/20">
+    {#for p in people}
+      <li class="flex justify-between py-3">
+        <b class="font-medium">{p.name}</b>
+        <span class="text-slate-500">{p.role}</span>
+      </li>
+    {/for}
+  </ul>
 
-{#if problem.length > 0}
-<p role="alert" class="my-3 text-red-600 dark:text-red-400">{problem}</p>
-{/if}
-<form method="post" action="/people" class="flex gap-2">
-  <input type="hidden" name="_csrf" value="{token}">
-  <input name="name" placeholder="Name" aria-label="Name" maxlength="80" required
-         class="min-w-0 flex-1 rounded-lg p-3 bg-slate-100 dark:bg-slate-800">
-  <input name="role" placeholder="Role" aria-label="Role" maxlength="80" required
-         class="min-w-0 flex-1 rounded-lg p-3 bg-slate-100 dark:bg-slate-800">
-  <button class="rounded-lg px-4 bg-indigo-600 text-white">Add</button>
-</form>
+  {#if problem.length > 0}
+    <p role="alert" class="my-3 text-red-600 dark:text-red-400">{problem}</p>
+  {/if}
+  <form method="post" action="/people" class="flex gap-2">
+    <input type="hidden" name="_csrf" value="{token}">
+    <input name="name" placeholder="Name" aria-label="Name" maxlength="80" required
+           class="min-w-0 flex-1 rounded-lg p-3 bg-slate-100 dark:bg-slate-800">
+    <input name="role" placeholder="Role" aria-label="Role" maxlength="80" required
+           class="min-w-0 flex-1 rounded-lg p-3 bg-slate-100 dark:bg-slate-800">
+    <button class="rounded-lg px-4 bg-indigo-600 text-white">Add</button>
+  </form>
 {/include}
 ```
 

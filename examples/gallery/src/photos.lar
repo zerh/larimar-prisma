@@ -1,0 +1,49 @@
+// photos: where the photos are stored, and which files are accepted.
+import std.crypto as Crypto;
+import std.encoding.hex as Hex;
+import std.io { IoError };
+import std.io.files as Files;
+import std.time as Time;
+
+let FOLDER: String = "photos";
+
+public function prepare(): void throws IoError { Files.createDirectories(FOLDER); }
+
+/** The names of the stored photos, the newest first: each one starts with the time it was uploaded. */
+public function all(): String[*] throws IoError {
+    let names: String[*] = Files.list(FOLDER).filter(n -> !n.startsWith("."));
+    names.sort((a: String, b: String) -> { return b.compareTo(a); });
+    return names;
+}
+
+/** Stores a photo under a name of our own; false if the file is not a JPEG, PNG or WebP image. */
+public function save(data: byte[]): bool throws IoError {
+    let extension: String? = imageType(data);
+    if (extension == null) { return false; }
+    let name: String = "${Time.now()}-${Hex.encode(Crypto.randomBytes(8))}.${extension!}";
+    Files.writeBytes("${FOLDER}/${name}", data);
+    return true;
+}
+
+/** Deletes a photo, only if it is one of the stored ones: a name such as "../main.lar" is not in the list. */
+public function remove(name: String): bool throws IoError {
+    if (!all().contains(name)) { return false; }
+    Files.delete("${FOLDER}/${name}");
+    return true;
+}
+
+/** The real type of an image, from its first bytes: the name and the type the browser sends can be false. */
+function imageType(data: byte[]): String? {
+    if (startsWith(data, 0, [0xFF, 0xD8, 0xFF])) { return "jpg"; }
+    if (startsWith(data, 0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) { return "png"; }
+    if (startsWith(data, 0, "RIFF".bytes()) && startsWith(data, 8, "WEBP".bytes())) { return "webp"; }
+    return null;
+}
+
+function startsWith(data: byte[], from: int32, bytes: byte[]): bool {
+    if (data.length < from + bytes.length) { return false; }
+    for (i, b in bytes) {
+        if (data[from + i] != b) { return false; }
+    }
+    return true;
+}

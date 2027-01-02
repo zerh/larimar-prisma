@@ -437,11 +437,11 @@ larimar prisma templates views src/views      # other folders
   <h1>Hola, {user.name}</h1>
   <p>{user.bio.raw}</p>
   {#fragment id=postList}
-  <ul id="posts">
-    {#for p in posts}
-    <li>{p.title}{#if p.likes > 10} (popular){#else if p.likes == 0} (new){/if}</li>
-    {/for}
-  </ul>
+    <ul id="posts">
+      {#for p in posts}
+        <li>{p.title}{#if p.likes > 10} (popular){#else if p.likes == 0} (new){/if}</li>
+      {/for}
+    </ul>
   {/fragment}
 {/include}
 ```
@@ -451,10 +451,10 @@ and `templates/base.html` is the layout:
 ```html
 <!doctype html>
 <html>
-<head><title>{#insert title}Prisma{/insert}</title></head>
-<body>
-  {#insert /}
-</body>
+  <head><title>{#insert title}Prisma{/insert}</title></head>
+  <body>
+    {#insert /}
+  </body>
 </html>
 ```
 

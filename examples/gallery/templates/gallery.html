@@ -1,0 +1,33 @@
+{@String[] photos}
+{@String token}
+{@String problem}
+{#include base}
+  <h1 class="text-2xl font-bold">Photos</h1>
+
+  <form method="post" action="/photos" enctype="multipart/form-data" id="upload"
+        class="my-6 flex flex-wrap items-center gap-4 rounded-lg p-4 bg-slate-100 dark:bg-slate-800">
+    <input type="hidden" name="_csrf" value="{token}">
+    <img id="preview" alt="Preview of the selected photo" hidden class="h-16 w-16 rounded object-cover">
+    <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" required
+           aria-label="Photo" class="min-w-0 flex-1">
+    <button class="rounded-lg px-4 py-2 bg-indigo-600 text-white">Upload</button>
+    <p id="problem" role="alert" class="w-full text-red-600 empty:hidden dark:text-red-400">{problem}</p>
+  </form>
+
+  {#if photos.length == 0}
+    <p class="text-slate-500">There are no photos yet.</p>
+  {/if}
+  <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3">
+    {#for i, photo in photos}
+      <li class="relative">
+        <img src="/images/{photo}" alt="Photo {i + 1}" loading="lazy"
+             class="aspect-square w-full rounded-lg object-cover">
+        <form method="post" action="/photos/{photo}/delete" class="absolute right-2 top-2">
+          <input type="hidden" name="_csrf" value="{token}">
+          <button aria-label="Delete photo {i + 1}"
+                  class="rounded-full px-2.5 py-1 text-sm bg-black/60 text-white">✕</button>
+        </form>
+      </li>
+    {/for}
+  </ul>
+{/include}

@@ -260,12 +260,12 @@ prisma.start({
 
 &lt;<span class="g">ul</span> id=<span class="s">"people"</span> class=<span class="s">"divide-y divide-slate-500/20"</span>&gt;
   <span class="t">{#fragment id=results}</span>
-  <span class="t">{#for p in people}</span>
-  &lt;<span class="g">li</span> class=<span class="s">"flex justify-between py-3"</span>&gt;
-    &lt;<span class="g">b</span> class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/<span class="g">b</span>&gt;
-    &lt;<span class="g">span</span> class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/<span class="g">span</span>&gt;
-  &lt;/<span class="g">li</span>&gt;
-  <span class="t">{/for}</span>
+    <span class="t">{#for p in people}</span>
+      &lt;<span class="g">li</span> class=<span class="s">"flex justify-between py-3"</span>&gt;
+        &lt;<span class="g">b</span> class=<span class="s">"font-medium"</span>&gt;<span class="k">{p.name}</span>&lt;/<span class="g">b</span>&gt;
+        &lt;<span class="g">span</span> class=<span class="s">"text-slate-500"</span>&gt;<span class="k">{p.role}</span>&lt;/<span class="g">span</span>&gt;
+      &lt;/<span class="g">li</span>&gt;
+    <span class="t">{/for}</span>
   <span class="t">{/fragment}</span>
 &lt;/<span class="g">ul</span>&gt;</pre>
           </div>

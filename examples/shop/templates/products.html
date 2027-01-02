@@ -2,33 +2,33 @@
 {@String query}
 {! the page of the products: its search changes only the rows !}
 {#include layouts/base}
-{#title}{products.length} products{/title}
+  {#title}{products.length} products{/title}
 
-<h1>Products</h1>
-<input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
+  <h1>Products</h1>
+  <input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
 
-<ul id="rows">
-  {#fragment id=rows}
-  {#for i, p in products}
-  <li class="{p.soldOut() ? "gone" : "here"}">
-    {i + 1}. {p.name}, {p.price} USD
-    {#if p.soldOut()}
-    <em>sold out</em>
-    {#else if p.stock < 3}
-    <em>only {p.stock} left</em>
-    {/if}
-    {#if p.note != null}
-    <small>{p.note!}</small>
-    {/if}
-  </li>
-  {/for}
-  {#if products.length == 0}
-  <li>Nothing found</li>
-  {/if}
+  <ul id="rows">
+    {#fragment id=rows}
+      {#for i, p in products}
+        <li class="{p.soldOut() ? "gone" : "here"}">
+          {i + 1}. {p.name}, {p.price} USD
+          {#if p.soldOut()}
+            <em>sold out</em>
+          {#else if p.stock < 3}
+            <em>only {p.stock} left</em>
+          {/if}
+          {#if p.note != null}
+            <small>{p.note!}</small>
+          {/if}
+        </li>
+      {/for}
+      {#if products.length == 0}
+        <li>Nothing found</li>
+      {/if}
+    {/fragment}
+  </ul>
+
+  {#fragment id=counter}
+    <p id="counter" hx-swap-oob="true">{products.length} found</p>
   {/fragment}
-</ul>
-
-{#fragment id=counter}
-<p id="counter" hx-swap-oob="true">{products.length} found</p>
-{/fragment}
 {/include}

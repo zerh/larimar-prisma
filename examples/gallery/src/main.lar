@@ -1,0 +1,81 @@
+// A photo gallery: upload images, show them and delete them. Its tutorial: docs/tutorials/gallery.md
+//
+//   larimar prisma dev          (here, in examples/gallery; then http://localhost:8080)
+
+import prisma;
+import prisma { Router, Context, Controller };
+import prisma.http { Upload };
+import std.io { IoError };
+import std.io.console as Console;
+import std.io.files as Files;
+import std.net { NetError };
+import std.net as Net;
+import photos { prepare, all, save, remove };
+import templates.gallery as View;
+
+class Gallery implements Controller {
+    override function routes(r: Router in self): void {
+        r.csrf();
+        r.get("/", (ctx: Context) -> { page(ctx, 200, ""); });
+        r.post("/photos", self::upload);
+        r.post("/photos/:name/delete", self::delete);
+    }
+
+    function upload(ctx: Context): void {
+        let photo: Upload? = ctx.file("photo");
+        if (photo == null || photo!.data.length == 0) {
+            page(ctx, 422, "Select a photo.");
+            return;
+        }
+        try {
+            if (save(photo!.data)) {
+                ctx.redirect("/");
+            } else {
+                page(ctx, 422, "The file is not a JPEG, PNG or WebP image.");
+            }
+        } catch (IoError e) { failed(ctx, e); }
+    }
+
+    function delete(ctx: Context): void {
+        try {
+            if (remove(ctx.param("name"))) { ctx.redirect("/"); } else { page(ctx, 404, "That photo no longer exists."); }
+        } catch (IoError e) { failed(ctx, e); }
+    }
+}
+
+function page(ctx: Context, status: int32, problem: String): void {
+    try {
+        let names: String[*] = all();
+        ctx.status(status);
+        ctx.render(View.Page { photos: names, token: ctx.csrfToken(), problem: problem });
+    } catch (IoError e) { failed(ctx, e); }
+}
+
+function failed(ctx: Context, e: IoError): void {
+    Console.printError("photos: ${Files.message(e)}");
+    ctx.status(500);
+    ctx.text("The photos are not available right now. Try again in a moment.");
+}
+
+function main(): int32 {
+    try {
+        prepare();
+        prisma.start({
+            port: 8080,
+            maxBody: 9 * 1024 * 1024,                     // 8 MB for the photo, and the rest of the form
+            routes: (r: Router) -> {
+                r.controller("", Gallery {});
+                r.staticFiles("/assets", "public");
+                r.staticFiles("/images", "photos");
+                r.after("*", (ctx: Context) -> { ctx.setHeader("X-Content-Type-Options", "nosniff"); });
+            }
+        });
+    } catch (IoError e) {
+        println("photos: ${Files.message(e)}");
+        return 1;
+    } catch (NetError e) {
+        println("prisma: ${Net.message(e)}");
+        return 1;
+    }
+    return 0;
+}

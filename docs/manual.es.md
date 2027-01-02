@@ -318,7 +318,7 @@ r.post("/photos", (ctx: Context) -> {
 
 Un `Upload` tiene `field`, `filename` (sin carpetas: `../../x.pdf` da `x.pdf`), `contentType` y `data`
 (los bytes). Nunca uses el `filename` como ruta tal cual: elige tú el nombre del archivo que guardas. Un
-formulario tiene a lo sumo 1000 partes, y todo cabe en `maxBody`.
+formulario tiene a lo sumo 1000 partes, y todo cabe en `maxBody`. [Un tutorial](tutorials/gallery.es.md) construye una galería de fotos.
 
 ### Cookies
 
@@ -440,35 +440,35 @@ public class Product {
 {@String query}
 {! the page of the products: its search changes only the rows !}
 {#include layouts/base}
-{#title}{products.length} products{/title}
+  {#title}{products.length} products{/title}
 
-<h1>Products</h1>
-<input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
+  <h1>Products</h1>
+  <input name="q" value="{query}" hx-get="/products/search" hx-trigger="input" hx-target="#rows">
 
-<ul id="rows">
-  {#fragment id=rows}
-  {#for i, p in products}
-  <li class="{p.soldOut() ? "gone" : "here"}">
-    {i + 1}. {p.name}, {p.price} USD
-    {#if p.soldOut()}
-    <em>sold out</em>
-    {#else if p.stock < 3}
-    <em>only {p.stock} left</em>
-    {/if}
-    {#if p.note != null}
-    <small>{p.note!}</small>
-    {/if}
-  </li>
-  {/for}
-  {#if products.length == 0}
-  <li>Nothing found</li>
-  {/if}
+  <ul id="rows">
+    {#fragment id=rows}
+      {#for i, p in products}
+        <li class="{p.soldOut() ? "gone" : "here"}">
+          {i + 1}. {p.name}, {p.price} USD
+          {#if p.soldOut()}
+            <em>sold out</em>
+          {#else if p.stock < 3}
+            <em>only {p.stock} left</em>
+          {/if}
+          {#if p.note != null}
+            <small>{p.note!}</small>
+          {/if}
+        </li>
+      {/for}
+      {#if products.length == 0}
+        <li>Nothing found</li>
+      {/if}
+    {/fragment}
+  </ul>
+
+  {#fragment id=counter}
+    <p id="counter" hx-swap-oob="true">{products.length} found</p>
   {/fragment}
-</ul>
-
-{#fragment id=counter}
-<p id="counter" hx-swap-oob="true">{products.length} found</p>
-{/fragment}
 {/include}
 ```
 
@@ -524,7 +524,7 @@ Un `String?` no se puede escribir directamente: el compilador exige indicar qué
 {p.note ?? "sin notas"}
 
 {#if p.note != null}
-<small>{p.note!}</small>
+  <small>{p.note!}</small>
 {/if}
 ```
 
@@ -550,11 +550,11 @@ formulario.
 
 ```html
 {#if p.soldOut()}
-<em>agotado</em>
+  <em>agotado</em>
 {#else if p.stock < 3}
-<em>solo quedan {p.stock}</em>
+  <em>solo quedan {p.stock}</em>
 {#else}
-<em>quedan {p.stock}</em>
+  <em>quedan {p.stock}</em>
 {/if}
 ```
 
@@ -581,15 +581,15 @@ La estructura común a todas las páginas se escribe una sola vez, en un layout.
 ```html
 <!doctype html>
 <html lang="en">
-<head>
-  <title>{#insert title}My shop{/insert}</title>
-  <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
-  {#insert head /}
-</head>
-<body>
-  {#include parts/menu /}
-  {#insert /}
-</body>
+  <head>
+    <title>{#insert title}My shop{/insert}</title>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.4/dist/htmx.min.js"></script>
+    {#insert head /}
+  </head>
+  <body>
+    {#include parts/menu /}
+    {#insert /}
+  </body>
 </html>
 ```
 
@@ -597,8 +597,8 @@ La página define **el contenido** de cada sección, dentro de `{#include layout
 
 ```html
 {#include layouts/base}
-{#title}{products.length} productos{/title}
-<h1>Productos</h1>
+  {#title}{products.length} productos{/title}
+  <h1>Productos</h1>
 {/include}
 ```
 
@@ -651,7 +651,7 @@ necesita [htmx](https://htmx.org) para actualizar una parte sin recargar la pág
 ```html
 <ul id="rows">
   {#fragment id=rows}
-  {#for p in products}<li>{p.name}</li>{/for}
+    {#for p in products}<li>{p.name}</li>{/for}
   {/fragment}
 </ul>
 ```
@@ -724,7 +724,7 @@ Conviene conocerlo, porque los errores del compilador hacen referencia a este c�
 ```html
 {@models.Product p}
 {#if p.stock > 0}
-<b>{p.name}</b>
+  <b>{p.name}</b>
 {/if}
 ```
 
